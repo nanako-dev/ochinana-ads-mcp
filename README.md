@@ -27,12 +27,14 @@ Google の公式の道具ではありません。知識ベースの中身を図�
 | Meta 広告 | 自分のトークンで読む（道具は読むだけ。`meta_list_accounts`・`meta_get_performance`・`meta_get_daily`）。用意しなければ使わなくてよい | 管理画面から書き出した CSV から作る | あり（`media="meta"`。ロジックツリーつき） |
 | LINEヤフー広告 | 自分のアプリとトークンで読む（道具は読むだけ。`lineyahoo_*`。本物のアカウントでは未確認） | 管理画面から書き出した CSV から作る | あり（`media="lineyahoo"`） |
 | Microsoft 広告 | 自分の開発者トークンと OAuth で読む（道具は読むだけ。`microsoft_*`。本物のアカウントでは未確認） | 管理画面から書き出した CSV から作る | 無い |
+| TikTok 広告 | 会社の開発者のアプリと長期トークンで読む（道具は読むだけ。`tiktok_*`。本物のアカウントでは未確認） | 管理画面から書き出した CSV から作る | 無い |
+| X の広告 | Ads API の申し込みと OAuth 1.0a の 4 つの値で読む（道具は読むだけ。`x_*`。費用と本物のアカウントでは未確認） | 管理画面から書き出した CSV から作る | 無い |
 | ChatGPT の広告 | 自分の API キーで読む（道具は読むだけ。`chatgpt_*`。本物のアカウントでは未確認） | 管理画面から書き出した CSV から作る | あり（`media="chatgpt"`） |
 
 - CSV の列の名前は、各媒体の公式の列の説明に合わせています。実物の書き出しのファイルでは、まだ全部は試していません。
 - Google 広告の金額は**円のアカウント向け**です。円以外のアカウントは、実績を読む道具が断ります。Meta 広告の道具は、アカウントの通貨のまま返し、円以外なら注記します。
 
-### 道具（77 個）
+### 道具（83 個）
 
 | まとまり | 道具 |
 |---|---|
@@ -41,6 +43,8 @@ Google の公式の道具ではありません。知識ベースの中身を図�
 | 読む（Meta 広告。使うときだけ） | `meta_list_accounts`（許可リストの広告アカウント）・`meta_get_performance`（キャンペーン／広告セット／広告の期間の合計）・`meta_get_daily`（日別。全件は CSV）・`report_numbers_meta`・`meta_get_anomalies`・`meta_measure_effect`・`meta_run_checks` |
 | 読む（ChatGPT の広告。使うときだけ） | `chatgpt_list_accounts`・`chatgpt_get_performance`・`chatgpt_get_daily` |
 | 読む（LINEヤフー・Microsoft 広告。使うときだけ。本物では未確認） | `lineyahoo_list_accounts`・`lineyahoo_get_performance`・`lineyahoo_get_daily`・`microsoft_list_accounts`・`microsoft_get_performance`・`microsoft_get_daily` |
+| 読む（TikTok 広告。使うときだけ。本物では未確認） | `tiktok_list_accounts`・`tiktok_get_performance`・`tiktok_get_daily` |
+| 読む（X の広告。使うときだけ。本物では未確認） | `x_list_accounts`・`x_get_performance`・`x_get_daily` |
 | 読む（GA4・Search Console。使うときだけ） | `ga4_list_properties`・`ga4_landing_pages`（LP × 参照元の成果）・`gsc_list_sites`・`gsc_search_analytics`（検索の流入） |
 | 点検する | `run_checks`（入札と成果の設定・広告の有効性・表示オプション・キーワードと広告文のずれ・重複・検索語句・地域・LP の速度・広告ランクと予算で失った表示）、`audit_landing_page` |
 | 変化を見る | `measure_effect`（変更の前後の差を偶然の範囲と並べる。因果は判定しない）、`get_anomalies`（いつもの水準からの外れ） |
@@ -345,6 +349,199 @@ uv run ochinana-ads-connect check --media meta
 - Microsoft は、トークンを作るときに新しい更新トークンを返すことがあり、公式は「古いものを捨てて置き換える」と書く。道具は、そのときだけ同じファイルの `refresh_token` を書き換える（ほかの項目はそのまま、権限は 600）。公開クライアントの更新トークンは 90 日などで切れる。パスワードを変えると切れることもある（そのときは 4 からやり直す）。
 - ネイティブのアプリの更新トークンは、取った端末でしか更新できないと公式は書く。トークンは道具を動かす同じ Mac で取る。
 
+## TikTok 広告を読む（使うときだけ。本物のアカウントでは未確認）
+
+TikTok API for Business の Marketing API で、広告アカウントの情報と成果のレポートを読みます。この道具からキャンペーンなどは変えられません。
+
+### 誰が使えるか
+
+- 開発者の登録は**会社だけ**です。会社のドメインのメールと、会社のサイト（公開され、内容がそろい、メールのドメインと合うもの）が要ります。公式に「個人のアカウントや個人の開発者は、いまは受け付けられない」とあります。（本文: register-as-a-developer）
+- 登録の種別は Technology Company・Direct Advertiser・Agency の 3 つです。自社の広告を自分で運用する会社は Direct Advertiser です。（本文）
+- 株式会社 OCHINANA として登録するなら、会社のドメインのメールと会社のサイトが条件に合うかを、先に確かめます。（判断が要る）
+
+### 審査と日数
+
+| 段 | 日数 | 出どころ |
+|---|---|---|
+| 開発者の登録の審査 | 3 営業日で結果を知らせる | 本文: register-as-a-developer |
+| 開発者アプリの審査 | 2〜3 営業日 | 本文: create-a-developer-app |
+| あとで権限を足すとき | 2〜3 営業日 | 本文: app-permissions |
+
+- アプリは 1 人の開発者で 5 つまで。リダイレクト URL は 10 個まで（localhost も可）。（本文）
+- アプリの説明には、使い道と、社内だけで使うかを書くよう求められます。（本文）
+
+### 認証の流れ
+
+1. アプリの「広告主の承認 URL」を、広告主（自分）がブラウザで開く。
+2. 権限の一覧を見て、規約（Platform Service Agreement）に同意し、広告アカウントのメールに届く確認コードで本人確認する。
+3. リダイレクト URL に `auth_code` が付いて返る。`auth_code` は **1 時間・1 回だけ**有効。
+4. `auth_code` とアプリの `app_id`・`secret` で `/oauth2/access_token/` を呼ぶと、**長期アクセストークン**が返る。**期限はありません**。広告主が承認を取り消すか、`/oauth2/revoke_token/` で無効になります。
+5. 応答には `access_token`・`advertiser_ids`（触れる広告アカウント）・`scope`（権限の番号）が入ります。
+
+（どれも本文: marketing-api-authorization・marketing-api-authentication・generic-authentication）
+
+- API を呼ぶときは `Access-Token` ヘッダーでトークンを送ります。（本文: 各端点の Request）
+- 短期のアクセストークン（`/oauth/token/` で更新する型）もありますが、期限と使い分けは**未確認**です（目次にはあるが本文を読んでいない）。
+
+この道具の手順は、1〜4 を本人が自分で行い、トークンを受け取るところまでです。**この道具は auth_code の交換もしません**（`secret` を扱わないため）。
+
+### 読むだけの権限
+
+アプリを作るときの権限（Scope of permission）は、次の 2 つだけを選びます。（本文: permission-scope）
+
+- Ad Account Management > Ad Account Information > **Read Ad Account Information**（`/advertiser/info/`）
+- Reporting > **Consolidated Report**（`/report/integrated/get/`）
+
+この 2 つなら、キャンペーン・広告グループ・広告を作る・変える権限は付きません。ただし Consolidated Report には、非同期レポートの作成やレポートの配信の登録（`/report/subscription/subscribe/` など）も入ります。広告そのものは変えませんが、純粋に読むだけの権限ではありません。この道具はそれらを呼びません。（本文）
+
+使える端点は、アプリで申し込んだ権限ではなく、**広告主が承認で認めた権限**で決まります。（本文）
+
+### 鍵のファイルの形（この道具の決まり）
+
+```json
+{"access_token": "（長期アクセストークン）", "advertiser_ids": ["（広告アカウント ID）", "…"]}
+```
+
+- `/oauth2/access_token/` の応答の `data` の `access_token` と `advertiser_ids` を、そのまま写します。`scope` があってもかまいません。アプリの `secret` は**入れません**。
+- トークンだけを 1 行で書いた形でも読めます。そのときは端末の一覧（`connect check --media tiktok`）が使えないので、許可リストに広告アカウント ID を直接書きます。
+- この道具のフォルダの外に置き、`chmod 600` にして、場所を `ADS_TIKTOK_TOKEN_FILE` に入れます。
+- 許可リストは `ADS_ALLOWED_TIKTOK_ADVERTISER_IDS`（数字のカンマ区切り）。本人が端末で `ochinana-ads-connect check --media tiktok` を動かすと、選んだ ID から 1 行を作ります。
+
+公式の広告主の一覧の端点（`GET /oauth2/advertiser/get/`）は、`app_id` と `secret` を URL の引数で送る仕様です。鍵を URL に付けない守りに合わないので、この道具は使いません。（本文: get-authorized-ad-accounts）
+
+### 呼ぶ端点（GET だけ）
+
+| 端点 | 使い道 | 出どころ |
+|---|---|---|
+| `GET /open_api/v1.3/advertiser/info/` | 広告アカウントの名前・通貨・タイムゾーン・状態 | 本文: get-ad-account-details |
+| `GET /open_api/v1.3/report/integrated/get/` | 同期レポート（report_type=BASIC） | 本文: run-a-synchronous-report |
+
+- レポートの引数: `advertiser_id`・`report_type`・`data_level`（`AUCTION_ADVERTISER`／`AUCTION_CAMPAIGN`／`AUCTION_ADGROUP`／`AUCTION_AD`）・`dimensions`・`metrics`・`start_date`・`end_date`（両端を含む、広告アカウントの時間帯）・`page`・`page_size`（1〜1,000）。配列は JSON の文字列で送ります。（本文）
+- 期間: 日別（`stat_time_day`）は **30 日まで**、日を含まない合計は **365 日まで**。（本文）
+- ページ送り: 応答の `page_info.total_page` まで `page` を上げます。（本文）
+- 広告が **2 万件**を超えると上位 2 万件だけ返り、`X-Tt-Ads-Throttle` ヘッダーで知らせます。（本文）
+- 削除したキャンペーンなどは、既定の絞り込み（`STATUS_NOT_DELETE`）で入りません。（本文）
+- 管理画面から落とした表は非同期レポートと同じ数え方で、同期レポートとは合わないことがあります。（本文）
+- 指標の名前: `spend`・`impressions`・`clicks`（遷移先へのクリック）・`ctr`・`cpc`・`cpm`・`reach`・`frequency`・`conversion`（選んだ最適化のイベントの数）・`cost_per_conversion`。値はどれも文字列で、意味の無い値は `-`。（本文: basic-reports-supported-metrics）
+- `ctr` などの値の形（1.23 ＝ 1.23% か 0.0123 か）は**未確認**です。だからこの道具は CTR・CPC・CPM・CPA を、表示・クリック・費用・コンバージョンから自分で計算します。
+
+### 上限
+
+| 段階 | 回/秒 | 回/分 | 回/日 |
+|---|---|---|---|
+| Basic（既定） | 10 | 600 | 864,000 |
+| Advanced | 20 | 1,200 | 1,728,000 |
+| Premium | 30 | 1,800 | 2,592,000 |
+| Ultimate | 50 | 3,000 | 4,320,000 |
+
+- アプリごと・端点ごとの上限です。超えると本文の `code` が 40100。毎分の上限なら 5 分待ち、毎日の上限は UTC の 0 時に戻ります。広告アカウントごとの上限に当たると 40133。（本文: rate-limits・return-codes）
+- この道具が 1 回に呼ぶのは、広告アカウントの詳細 1 回とレポートのページの数だけなので、ふつうは届きません。
+
+### 費用
+
+- API の利用料は、公式の本文に記載が見つかりませんでした（**未確認**）。第三者の記事は無料と書きますが、公式ではありません。広告費は別です。
+
+### エラーの形
+
+- HTTP 200 でも、本文の `code` が 0 以外なら失敗です。本文は `code`・`message`・`request_id`。0 は成功、20001 は一部成功。（本文: return-codes）
+- よく出るもの: 40001・40125（権限）、40002（引数）、40100・40016・40133（上限）、40102・40104・40105（トークン）、40106・40119（トークンと広告主が合わない）、40300・40301（広告主が無い）、5xxxx（TikTok 側）、60001（保守中）。（本文）
+- 問い合わせのときは `request_id` を伝えます。この道具はエラーの文に `request_id` を付けます（トークンは消す）。
+
+### 通貨・タイムゾーン・遅れ
+
+- 金額は広告アカウントの通貨のまま（ISO 4217）。精度は JPY が 1、USD が 0.01。（本文: currency-specific-precision・get-ad-account-details）
+- 日付は広告アカウントの時間帯です。`/advertiser/info/` の `display_timezone`（例 Asia/Tokyo）を返事の頭に出します。（本文）
+- 費用・表示・クリック・コンバージョンはふつう 30 分（まれに 2 時間以上）遅れ、翌日に直ります。毎日 12:00（UTC）に直しが走るので、その後に取るのがよいとあります。リーチなどの人数の指標は 16 時間。（本文: data-latency-for-reports）
+
+### 版
+
+- いま作ったのは v1.3 です。v1.3 は「終わりは未定」。（本文: timelines）
+- 2026-10-23 にレポートの **v2.0** が出ました（基本・オーディエンス・DSA が 1 つの Ad Report にまとまる、1 回に 20 広告主まで、週・月の次元、名前が単数形にそろう）。v2.0 の API リファレンスにはまだ `/advertiser/info/` が無いので、v1.3 で作りました。（本文: changelog/v2.0・api-reference/v2.0）
+
+### まだ確かめていないこと
+
+- 本物のアカウントでは一度も呼んでいません。応答の形は公式の例にそろえた模擬の応答で確かめました。
+- API の利用料、`ctr` などの値の形、`/advertiser/info/` に一度に渡せる ID の数、広告アカウントの `status` の値の一覧（`STATUS_ENABLE` だけ確かめた）、短期トークンの決まり。
+
+---
+
+## 6. 判断が要ること
+
+1. **会社として開発者に登録するか。** 個人は不可。会社のメールのドメインと会社のサイトが条件に合うかを、本人が確かめる。
+2. **広告主の一覧の端点（`/oauth2/advertiser/get/`）を使わない形でよいか。** `secret` を URL に付ける仕様なので使わず、鍵のファイルに `advertiser_ids` を一緒に置いてもらう形にした。
+3. **権限の選び方。** Consolidated Report にはレポートの配信の登録なども入るので、純粋に読むだけではない。この道具は呼ばないが、トークン自体はそれができる。
+4. **v1.3 のままでよいか。** レポートの v2.0 が 2026-10-23 に出た。v1.3 の終わりは未定。v2.0 に移るなら、`/advertiser/info/` の扱いを確かめてから。
+5. **既存のファイルへの足し込み**（1〜3）を、指揮か本人が入れる。
+
+## X の広告を読む（使うときだけ。本物のアカウントでは未確認）
+
+**誰が使えるか・申し込み**
+- X の開発者のアカウント（console.x.com）を作り、アプリを作り、アプリごとに「Ads API Access Form」で申し込む。【本文】
+  https://docs.x.com/x-ads-api/getting-started/step-by-step-guide
+- 申し込みの項目: 会社・会社の X アカウント・市区・都道府県・担当者（名前・役職・メール・電話）・Developer App ID・使う目的。【画面】
+  https://help.x.com/en/forms/xdev/conversion-api-request（docs.x.com/forms/ads-api-access の飛び先。入力はしていない）
+- 個人で申し込めるか、会社が要るかは書かれていない。項目は「会社」を前提にしている。【未確認】
+- 有料の開発者のプランが要るか: 開発者のアカウントそのものは従量課金（月額なし）で、クレジットは前払い。
+  Ads API を使うのにクレジットの購入が要るかは書かれていない。【未確認】
+
+**審査**
+- 最大 3 営業日。【本文】https://docs.x.com/x-ads-api/introduction
+- 区分は Conversion Only と Standard Access（Analytics・Campaign Management・Creatives・Custom Audiences・Conversion を read & write）。
+  **読むだけの区分は申し込みに無い。**（2023 年 7 月より前の申し込みには Analytics の Read-only があった）【本文】
+  Ads API の規約（2025-02-23 発効）には、X が read か read/write を決めるとある。【本文】
+- 承認のあと、Access Token を作り直す。【本文】
+
+**認証**
+- OAuth 1.0a（HMAC-SHA1）の Authorization ヘッダーを、要求ごとに署名して付ける。基の URL は https://ads-api.x.com、版は /12/。【本文】
+- 4 つの値: API Key（consumer key）・API Key Secret（consumer secret）・Access Token・Access Token Secret。
+  アプリの Access Token は、アプリの持ち主のアカウントで使える（1 人で使うなら 3-legged の流れは要らない）。トークンに期限は無い。【本文】
+- 読むだけにする手立て:
+  - 道具は GET だけを呼ぶ（コードで守る。テストで確かめている）。
+  - アプリの権限（OAuth 1.0a）には Read only がある。【本文】ただし Ads API がそれで読めるかは書かれていない。【未確認】
+  - 広告アカウントの役割を Campaign analyst（キャンペーンと統計を見るだけ）にしたユーザーのトークンを使う。【本文（役割の説明）】
+    API がこの役割でも統計を返すかは本物で確かめる。【未確認】
+- 鍵のファイル（`ADS_X_CREDENTIALS_FILE` が指す。この道具のフォルダの外に置き、chmod 600）:
+
+```json
+{
+  "consumer_key": "（API Key）",
+  "consumer_secret": "（API Key Secret）",
+  "access_token": "（Access Token）",
+  "access_token_secret": "（Access Token Secret）"
+}
+```
+  （`api_key`・`api_key_secret` の名前でも読む。値は返事・エラーの文・CSV・URL に出さない）
+- 許可リスト: `ADS_ALLOWED_X_ACCOUNT_IDS=広告アカウント ID,…`（英数字。端末で `ochinana-ads-connect check --media x` を動かすと 1 行を作る）。
+
+**上限**【本文】https://docs.x.com/x-ads-api/fundamentals/rate-limiting ・ https://docs.x.com/x-ads-api/analytics
+- 同期の統計: 250 回/15 分。広告アカウントの ID 付きの読み取り: 10,000 または 2,000 回/15 分。ID の無い GET accounts: 5 回/15 分。
+- 同期の統計は 1 回 7 日まで・対象は 20 個まで・置き場所は 1 つずつ。この道具は 7 日ずつ・20 個ずつに分けて呼び、
+  1 回の道具で 120 回を超えそうなら呼ぶ前に断る。期間は 31 日まで（長い期間は非同期の統計の POST が要り、作っていない）。
+- 429 は x-rate-limit-reset の時刻まで、503 は retry-after まで待つ（守らないと止められることがある）。
+- 上限は上げてもらえない。【本文】
+
+**費用**
+- **未確認。** X API の料金の頁（https://docs.x.com/x-api/getting-started/pricing 【本文】と
+  https://developer.x.com/#pricing 【画面】）は X API v2 の従量課金（ポストの読み取り 1 件 $0.005 など）だけで、
+  Ads API の項目が無い。Ads API の規約にも、X が利用料を取る条項は見当たらない。
+  Ads API が無料か、クレジットを使うかは、申し込みのときに X に確かめる。
+
+**数字の決まり**【本文】
+- 金額はマイクロ（1,000,000 で割る）。通貨はキャンペーン・広告グループ・支払い方法の currency（広告アカウントには無い）。JPY は小数なし。
+- 日時は UTC で返る。日の区切りは広告アカウントの時間帯の 0 時で、オフセットは今日のものを使う。API の end_time は含まない。
+- 指標は 24 時間で確定。費用だけ 3 日ほど見込みで、14 日まで変わる（減ることがある）。
+- clicks はいいね等のクリックも含む。Google と並べるならリンクのクリック（url_clicks）。
+- コンバージョンは公式の式（custom・site_visits・sign_ups・downloads・purchases の合計）。CVR の公式の式は表示あたり。
+- 管理画面と合わせるには、置き場所を 3 つ（ALL_ON_TWITTER・SPOTLIGHT・TREND）足す（placements='all'）。
+
+**本物のアカウントで確かめること**
+- 成果の指標（conversion_* の JSON）の形。いまは metric の配列を件数として読み、読めなければ 0 にせず注記する。売上（sale_amount）は出していない。
+- active_entities の上限の分類。Read only のアプリの権限・Campaign analyst の役割で GET が通るか。Ads API の費用。
+
+**規約で気をつけること**（Ads API の規約 Exhibit A-1・A-2【本文】。この道具は本人の内部の利用だけで、他社に出す画面は作っていない）
+- 他社向けのサービスで X の数字を見せるときは、目的ごとの X の指標（CPE・CPF など）を必ず並べる、という表示の決まりがある。
+  レポートで他媒体と並べて見せるときに、確かめる。
+
 ## GA4・Search Console を読む（使うときだけ）
 
 | 道具 | 中身 | 引数 |
@@ -459,6 +656,8 @@ ADS_ENABLE_CHANGES=1 uv run ochinana-ads-change undo X-20261130-091500-cd34
 | `ADS_CHATGPT_KEY_FILE`・`ADS_ALLOWED_CHATGPT_ACCOUNT_IDS` | ChatGPT の広告の API キーのファイルの場所と、読んでよい広告アカウント（`adacct_…`） | その道具が、用意の仕方か断りを返す |
 | `ADS_LINEYAHOO_TOKEN_FILE`・`ADS_ALLOWED_LINEYAHOO_ACCOUNT_IDS`・`ADS_LINEYAHOO_API_VERSION` | LINEヤフー広告の鍵（JSON）の場所、読んでよいアカウント（`search:数字`・`display:数字`）、API の版 | その道具が、用意の仕方か断りを返す |
 | `ADS_MICROSOFT_TOKEN_FILE`・`ADS_ALLOWED_MICROSOFT_ACCOUNT_IDS` | Microsoft 広告の鍵（JSON）の場所と、読んでよいアカウント | その道具が、用意の仕方か断りを返す |
+| `ADS_TIKTOK_TOKEN_FILE`・`ADS_ALLOWED_TIKTOK_ADVERTISER_IDS` | TikTok 広告の鍵（JSON か 1 行）の場所と、読んでよい広告主の ID | その道具が、用意の仕方か断りを返す |
+| `ADS_X_CREDENTIALS_FILE`・`ADS_ALLOWED_X_ACCOUNT_IDS` | X の広告の鍵（4 つの値の JSON）の場所と、読んでよい広告アカウントの ID | その道具が、用意の仕方か断りを返す |
 | `ADS_CHANGES_DIR` | 変える案の下書きと実行の記録の置き場 | このフォルダの `changes/` |
 | `ADS_ENABLE_CHANGES` | `1` のときだけ `ochinana-ads-change apply`・`undo` が動く。**端末で付けるだけ。AI のアプリの設定には入れない** | 実行を断る |
 | `ADS_CHANGE_LIMITS` | 変える操作の上限（JSON。`{"1 回の件数": 20, "1 日の件数": 50, "1 回の予算の増額（円）": 0, "1 日の予算の増額（円）": 0, "予算の増額の率（%）": 20, "予算の減額の率（%）": 50, "予算の下限（円）": 500}`） | この既定の値 |
@@ -484,6 +683,8 @@ ADS_ENABLE_CHANGES=1 uv run ochinana-ads-change undo X-20261130-091500-cd34
 - `chatgpt_*` の道具は、ChatGPT の広告の API（api.ads.openai.com）へ、読み取りの GET を送ります。
 - LINEヤフー広告: `ADS_ALLOWED_LINEYAHOO_ACCOUNT_IDS`（search:数字 / display:数字）。送る先は ads-search.yahooapis.jp・ads-display.yahooapis.jp の決まった 5 つの読み取りの操作と、biz-oauth.yahoo.co.jp のトークンの発行だけ。
 - Microsoft 広告: `ADS_ALLOWED_MICROSOFT_ACCOUNT_IDS`（数字）。送る先は clientcenter / reporting.api.bingads.microsoft.com の決まった 3 つの操作と、login.microsoftonline.com のトークンの発行。レポートのファイルは Poll が返す URL から鍵なしで落とす（ドメインは公式が変わりうると書くので固定しない。https だけ）。
+- `tiktok_*` の道具は、TikTok の Marketing API（business-api.tiktok.com）へ、読み取りの GET を送ります（広告主の情報とレポート）。
+- `x_*` の道具は、X の Ads API（ads-api.x.com）へ、読み取りの GET を送ります（広告アカウントと同期の統計）。
 - `ga4_*`・`gsc_*` の道具は、GA4 の Data API・Admin API と Search Console API へ読み取りの問い合わせを送ります。GA4 の runReport と Search Console の searchAnalytics.query は Google の仕様で POST ですが、送るのはこの 2 つの決まった URL だけで、要求するスコープは readonly だけです。
 - `ochinana-ads-connect token` は、許可を受けるために Google のログインの画面とやり取りします。
 - そのほかの道具は、外へ何も送りません。

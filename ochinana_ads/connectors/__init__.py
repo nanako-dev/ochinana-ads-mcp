@@ -7,7 +7,8 @@ def load_all() -> None:
     import importlib
 
     for name in ("ochinana_ads.meta", "ochinana_ads.connectors.ga4", "ochinana_ads.connectors.gsc",
-                 "ochinana_ads.connectors.chatgpt", "ochinana_ads.connectors.lineyahoo", "ochinana_ads.connectors.microsoft"):
+                 "ochinana_ads.connectors.chatgpt", "ochinana_ads.connectors.lineyahoo", "ochinana_ads.connectors.microsoft",
+                 "ochinana_ads.connectors.tiktok", "ochinana_ads.connectors.x_ads"):
         try:
             importlib.import_module(name)
         except ModuleNotFoundError as ex:

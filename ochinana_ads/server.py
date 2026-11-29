@@ -14,7 +14,7 @@ from mcp.types import ToolAnnotations
 from . import abcd, calc, curvefit, decisions, drafts, feed, kata, kb, mediaplan, meta, quiz, simulate, specs, stats, tools, urltool, video
 from .client import SetupError, explain_api_error, explain_auth_error
 from . import meta_reports
-from .connectors import chatgpt, ga4, gsc, lineyahoo, microsoft
+from .connectors import chatgpt, ga4, gsc, lineyahoo, microsoft, tiktok, x_ads
 from .connectors.base import ConnectorError
 from .config import DEFAULT_TOP_N, VERSION
 
@@ -22,7 +22,7 @@ server = MCPServer(
     name="ochinana-ads",
     version=VERSION,
     instructions=(
-        "OCHINANA の広告運用セット。Google 広告の許可したアカウント（環境変数 ADS_ALLOWED_CUSTOMER_IDS）を読むだけ。この道具から広告アカウントは変えられない（変える案は propose_change で下書きのファイルに書くまで。実行は本人が端末の ochinana-ads-change で行う）。ID は list_accounts で確かめる。金額は円。Meta 広告は、本人が自分のトークンと許可リストを用意したときだけ、meta_list_accounts・meta_get_performance・meta_get_daily で読める（読むだけ）。Meta の数字の束・外れ・変更の前後・点検は report_numbers_meta・meta_get_anomalies・meta_measure_effect・meta_run_checks。ChatGPT の広告も同じく chatgpt_list_accounts・chatgpt_get_performance・chatgpt_get_daily で読める（読むだけ）。LINEヤフー広告と Microsoft 広告も lineyahoo_*・microsoft_* で読める（読むだけ。本物のアカウントでは未確認）。GA4 と Search Console も同じく、本人が鍵と許可リストを用意したときだけ ga4_list_properties・ga4_landing_pages・gsc_list_sites・gsc_search_analytics で読める（読むだけ）。つながらない・入れたばかりのときは check_connection。\n"
+        "OCHINANA の広告運用セット。Google 広告の許可したアカウント（環境変数 ADS_ALLOWED_CUSTOMER_IDS）を読むだけ。この道具から広告アカウントは変えられない（変える案は propose_change で下書きのファイルに書くまで。実行は本人が端末の ochinana-ads-change で行う）。ID は list_accounts で確かめる。金額は円。Meta 広告は、本人が自分のトークンと許可リストを用意したときだけ、meta_list_accounts・meta_get_performance・meta_get_daily で読める（読むだけ）。Meta の数字の束・外れ・変更の前後・点検は report_numbers_meta・meta_get_anomalies・meta_measure_effect・meta_run_checks。ChatGPT の広告も同じく chatgpt_list_accounts・chatgpt_get_performance・chatgpt_get_daily で読める（読むだけ）。LINEヤフー広告・Microsoft 広告・TikTok 広告・X の広告も lineyahoo_*・microsoft_*・tiktok_*・x_* で読める（読むだけ。本物のアカウントでは未確認）。GA4 と Search Console も同じく、本人が鍵と許可リストを用意したときだけ ga4_list_properties・ga4_landing_pages・gsc_list_sites・gsc_search_analytics で読める（読むだけ）。つながらない・入れたばかりのときは check_connection。\n"
         "1. 広告運用の質問には、答える前に必ず知識ベースを引く。会話の最初の 1 回は kb_overview と kb_read(file='90')"
         "（核となる理解。無ければ kb_read(file='型00')）を読む。\n"
         "2. 問いの型ごとの引き方: できる／できない・上限 → kb_rules。なぜ → kb_read（00 と該当メモ）。"
@@ -393,6 +393,81 @@ def microsoft_get_daily(account_id: str, start: str, end: str, level: str = "cam
     列と注記は microsoft_get_performance と同じ。直近の日は処理中で数字が動く。start / end: YYYY-MM-DD。
     """
     return microsoft.daily(account_id, start, end, level)
+
+
+@server.tool(title="TikTok 広告のアカウントの一覧", annotations=READ_ONLY)
+@_guard
+def tiktok_list_accounts() -> dict:
+    """TikTok 広告の許可リスト（環境変数 ADS_ALLOWED_TIKTOK_ADVERTISER_IDS）の広告アカウントの ID・名前・通貨・タイムゾーン・状態を返す。
+
+    読むだけ（GET /advertiser/info/ だけ。メール・電話・住所などの項目は頼まない）。トークンは本人が広告主として承認して受け取った
+    長期アクセストークンを、環境変数 ADS_TIKTOK_TOKEN_FILE が指すファイルから読み、Access-Token ヘッダーで送る。
+    トークンの承認に入っていないアカウントは「読めない理由」に出る。ほかの tiktok_* の道具に渡す advertiser_id（数字）はここで確かめる。
+    """
+    return tiktok.list_accounts()
+
+
+@server.tool(title="TikTok 広告の期間の成果", annotations=READ_ONLY)
+@_guard
+def tiktok_get_performance(advertiser_id: str, start: str, end: str, level: str = "campaign",
+                           top_n: int = DEFAULT_TOP_N) -> dict:
+    """TikTok 広告の成果を、広告アカウント／キャンペーン／広告グループ／広告（level = advertiser / campaign / adgroup / ad）の
+    単位で、期間の合計にして返す（同期レポート GET /report/integrated/get/、report_type=BASIC）。
+
+    列: 表示・クリック・費用・コンバージョン・CTR（%）・CPC・CPM・CVR（%）・CPA・リーチ。CTR などはこの道具が数から計算する。
+    費用の多い順に top_n 行。多いときは全件を out/ に CSV。金額は広告アカウントの通貨のまま（円以外は注記）。
+    コンバージョンは広告グループで選んだ最適化のイベントの数で、種類の違うものが混ざることがある。リーチは足さない。
+    start / end: YYYY-MM-DD（広告アカウントの時間帯の日付。両端を含む。365 日まで）。
+    """
+    return tiktok.performance(advertiser_id, start, end, level, top_n)
+
+
+@server.tool(title="TikTok 広告の日別の成果", annotations=READ_ONLY)
+@_guard
+def tiktok_get_daily(advertiser_id: str, start: str, end: str, level: str = "campaign") -> dict:
+    """TikTok 広告の成果を日別に読む（dimensions に stat_time_day）。返すのは 1 日ごとの合計で、
+    日 × 単位の全件は out/ に CSV。列と注記は tiktok_get_performance と同じ。
+    期間は 30 日まで（API の決まり）。費用・表示・クリックはふつう 30 分、人数の指標は 16 時間ほど遅れる。start / end: YYYY-MM-DD。
+    """
+    return tiktok.daily(advertiser_id, start, end, level)
+
+
+@server.tool(title="X の広告のアカウントの一覧", annotations=READ_ONLY)
+@_guard
+def x_list_accounts() -> dict:
+    """X（旧 Twitter）の広告の、許可リストの広告アカウントを読む（読むだけ）。
+
+    名前・時間帯・承認の状態・通貨（支払い方法の通貨）・トークンの利用者の役割を返す。
+    ほかの x_* の道具に渡す account_id（英数字の文字列）はここで確かめる。
+    書き込める役割（Account administrator など）のトークンなら、読むだけの役割（Campaign analyst）を勧める注意が付く。
+    """
+    return x_ads.list_accounts()
+
+
+@server.tool(title="X の広告の期間の成果", annotations=READ_ONLY)
+@_guard
+def x_get_performance(account_id: str, start: str, end: str, level: str = "campaign", top_n: int = DEFAULT_TOP_N,
+                      placements: str = "ALL_ON_TWITTER") -> dict:
+    """X の広告の、期間の成果（読むだけ。同期の統計 GET stats/accounts/:account_id）。
+
+    start・end は YYYY-MM-DD（両端を含む。広告アカウントの時間帯の日付）。期間は 31 日まで（7 日ずつに分けて呼ぶ）。
+    level: campaign（キャンペーン）／line_item（広告グループ）／promoted_tweet（広告）。
+    placements: ALL_ON_TWITTER（既定）／all（SPOTLIGHT・TREND も足す。管理画面と合わせるとき。呼ぶ回数は 3 倍）。
+    列: 表示・エンゲージメント・クリック（全部）・リンクのクリック・CTR・リンクの CTR・CPC・リンクの CPC・CPM・費用・
+    コンバージョン（公式の Total Conversions の式）・CVR（リンクのクリックあたり）・表示あたりの CVR・CPA・購入。
+    金額は広告アカウントの通貨（円とは限らない）。top_n を超える行は out/ に CSV。
+    """
+    return x_ads.performance(account_id, start, end, level, top_n, placements)
+
+
+@server.tool(title="X の広告の日別の成果", annotations=READ_ONLY)
+@_guard
+def x_get_daily(account_id: str, start: str, end: str, level: str = "campaign", placements: str = "ALL_ON_TWITTER") -> dict:
+    """X の広告の日別の成果（読むだけ）。1 日ごとの合計を返し、日 × 単位の全件は out/ に CSV。
+
+    引数と列は x_get_performance と同じ。日の区切りは広告アカウントの時間帯の 0 時。
+    """
+    return x_ads.daily(account_id, start, end, level, placements)
 
 
 @server.tool(title="GA4 のプロパティの一覧", annotations=READ_ONLY)
