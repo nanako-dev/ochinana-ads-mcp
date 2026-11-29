@@ -22,16 +22,16 @@ def _no_kb(monkeypatch, tmp_path):
 
 def test_文字数は半角1全角2で数える():
     assert specs.width("abc") == 3
-    assert specs.width("ホッケー") == 8
+    assert specs.width("ベーグル") == 8
     assert specs.width("ＡＢ1") == 5
     assert specs.width("ｱｲ") == 2  # 半角カタカナは 1（ただし無効な文字として知らせる）
 
 
 def test_RSAの上限と本数と編集基準():
     out = specs.ad_text_check("rsa", {
-        "headlines": ["ホッケーのルールを解説", "ホッケーのルールを解説", "今だけ！！セール★", "ｶﾞｲﾄﾞ😀", "あ" * 16],
-        "説明文": ["観戦の前に読む 3 分のガイド。"],
-        "path2": "rules",
+        "headlines": ["ベーグルのレシピを解説", "ベーグルのレシピを解説", "今だけ！！セール★", "ｶﾞｲﾄﾞ😀", "あ" * 16],
+        "説明文": ["焼く前に読む 3 分のガイド。"],
+        "path2": "recipe",
     })
     assert list(out)[:3] == ["対象アカウント", "期間", "単位"]
     rows = out["行"]
@@ -53,12 +53,12 @@ def test_空白と句読点の目印():
     joined = " ".join(flags)
     assert "先頭か末尾に空白" in joined and "全角スペース" in joined and "1 文字ずつ空白" in joined
     assert "句読点・記号の連続「、。」" in joined
-    assert specs.editorial_flags("観戦ガイド。ルールを 3 分で") == []
+    assert specs.editorial_flags("焼き方ガイド。レシピを 3 分で") == []
 
 
 def test_公式の中で食い違う上限は両方で判定する():
-    # DG の見出しは 2026-11-18 の管理画面での確認で半角 40 に決まった（15 の 1-56 ✅）。食い違いの判定はしない
-    out = specs.ad_text_check("デマンド ジェネレーション", {"見出し": ["あ" * 17], "説明文": ["x"], "ビジネスの名前": "OCHINANA"})
+    # DG の見出しは、管理画面では半角 40 が上限（15 の 1-56 ✅）。食い違いの判定はしない
+    out = specs.ad_text_check("デマンド ジェネレーション", {"見出し": ["あ" * 17], "説明文": ["x"], "ビジネスの名前": "架空ベーカリー"})
     assert out["行"][0]["上限"] == 40 and out["行"][0]["判定"] == "収まる"
     f = " ".join(out["所見"])
     assert "半角 30 以内の文が 1 本も無い" in f and "1-56" not in f and "食い違う" not in f
@@ -70,11 +70,11 @@ def test_公式の中で食い違う上限は両方で判定する():
 
 
 def test_サイトリンクとP_MAX():
-    out = specs.ad_text_check("サイトリンク", {"リンク文": ["ルール"], "説明文1": ["a"], "説明文2": [""]})
+    out = specs.ad_text_check("サイトリンク", {"リンク文": ["レシピ"], "説明文1": ["a"], "説明文2": [""]})
     f = " ".join(out["所見"])
     assert "片方だけは不可" in f and "2 個以上ないと出ない" in f
     pm = specs.ad_text_check("pmax", {"見出し": ["a" * 20, "b" * 20, "c" * 20], "説明文": ["d", "e"], "短い説明文": ["f"],
-                                      "長い見出し": ["g"], "ビジネスの名前": ["OCHINANA"]})
+                                      "長い見出し": ["g"], "ビジネスの名前": ["架空ベーカリー"]})
     f = " ".join(pm["所見"])
     assert "半角 15 以内の文が 1 本も無い" in f and "未確認" in f
     with pytest.raises(ValueError, match="種類"):
@@ -97,14 +97,14 @@ def test_URLを組み立てる():
 
 
 def test_URLの問題を知らせる():
-    out = urltool.build("https://example.com/ホッケー?a=1#top", utm={"source": "x"}, suffix="?a=2&gclid=abc&x={_myparam}&y={_toolongparametername}")
+    out = urltool.build("https://example.com/ベーグル?a=1#top", utm={"source": "x"}, suffix="?a=2&gclid=abc&x={_myparam}&y={_toolongparametername}")
     p = " ".join(out["問題"])
     assert "5-12" in p  # ? で始めない
     assert "パラメータ a が 2 回" in p
     assert "gclid を手で入れている" in p
     assert "# がある" in p and out["着地 URL の見本"].endswith("#top") and "?a=1&a=2" in out["着地 URL の見本"]
     assert "toolongparametername" in p
-    assert any("エンコードしていない文字" in n and "%E3%83%9B" in n for n in out["注記"])
+    assert any("エンコードしていない文字" in n and "%E3%83%99" in n for n in out["注記"])
     with pytest.raises(ValueError):
         urltool.build("")
     bad = urltool.build("ftp://x")
@@ -273,24 +273,24 @@ def test_件数の振れ幅_ポアソン():
 # ---------------- list_compare ----------------
 
 def test_一覧の差分_表記ゆれをそろえる():
-    out = calc.list_compare(["ホッケー ルール", "ＡＢＣ", "abc", "観戦"], ["ホッケールール", "def"], label_a="キーワード", label_b="検索語句")
+    out = calc.list_compare(["ベーグル レシピ", "ＡＢＣ", "abc", "通販"], ["ベーグルレシピ", "def"], label_a="キーワード", label_b="検索語句")
     assert out["件数"]["両方にある"] == 1 and out["件数"]["キーワード だけ"] == 2 and out["件数"]["検索語句 だけ"] == 1
-    assert out["両方にある"][0]["キーワード の表記"] == ["ホッケー ルール"]
+    assert out["両方にある"][0]["キーワード の表記"] == ["ベーグル レシピ"]
     assert out["それぞれの中の重複（そろえると同じになるもの）"]["キーワード"] == [["abc", "ＡＢＣ"]]
-    strict = calc.list_compare(["ホッケー ルール"], ["ホッケールール"], ignore_space=False)
+    strict = calc.list_compare(["ベーグル レシピ"], ["ベーグルレシピ"], ignore_space=False)
     assert strict["件数"]["両方にある"] == 0
-    marks = calc.list_compare(["[ホッケー]"], ['"ホッケー"'], ignore_match_marks=True)
+    marks = calc.list_compare(["[ベーグル]"], ['"ベーグル"'], ignore_match_marks=True)
     assert marks["件数"]["両方にある"] == 1
     assert calc.list_compare("a、b\nc", ["c"])["件数"]["A"] == 3
 
 
 def test_除外がキーワードを止めていないか():
-    out = calc.list_compare(["ホッケー ルール", "[ホッケー 初心者]", '"ホッケー 試合"', "ホッケー 観戦"],
-                            ["-ルール ホッケー", '"初心者 ホッケー"', "[ホッケー 試合]", "[ホッケー]"], mode="除外の点検")
+    out = calc.list_compare(["ベーグル レシピ", "[ベーグル 手作り]", '"ベーグル 店舗"', "ベーグル 通販"],
+                            ["-レシピ ベーグル", '"手作り ベーグル"', "[ベーグル 店舗]", "[ベーグル]"], mode="除外の点検")
     got = {(h["キーワード"], h["止めている除外キーワード"]) for h in out["止められているキーワード"]}
-    assert got == {("ホッケー ルール", "-ルール ホッケー"),    # 部分一致の除外は語順を問わない
-                   ('"ホッケー 試合"', "[ホッケー 試合]")}     # 完全一致の除外は同じ並びだけ
-    # フレーズ一致の除外は語順が違うと止まらない（15 の 3-09）、[ホッケー] は 1 語の検索だけ
+    assert got == {("ベーグル レシピ", "-レシピ ベーグル"),    # 部分一致の除外は語順を問わない
+                   ('"ベーグル 店舗"', "[ベーグル 店舗]")}     # 完全一致の除外は同じ並びだけ
+    # フレーズ一致の除外は語順が違うと止まらない（15 の 3-09）、[ベーグル] は 1 語の検索だけ
     assert out["件数"]["止められているキーワード"] == 2
     with pytest.raises(ValueError, match="mode"):
         calc.list_compare(["a"], ["b"], mode="合体")
@@ -298,8 +298,8 @@ def test_除外がキーワードを止めていないか():
 
 # ---------------- feed_check ----------------
 
-GOOD = {"id": "A1", "title": "ホッケー スティック 初心者用 軽量", "description": "練習用", "image_link": "https://example.com/a.jpg",
-        "price": "1980 JPY", "availability": "in_stock", "brand": "OCHI", "gtin": "4901234567894"}
+GOOD = {"id": "A1", "title": "ベーグル 詰め合わせ 冷凍 6 個入り", "description": "朝食用", "image_link": "https://example.com/a.jpg",
+        "price": "1980 JPY", "availability": "in_stock", "brand": "架空ベーカリー", "gtin": "4901234567894"}
 
 
 def test_フィード_問題の無い行():
@@ -309,7 +309,7 @@ def test_フィード_問題の無い行():
 
 def test_フィード_必須と字数と書式():
     bad = {**GOOD, "id": "x" * 51, "price": "1,980円", "availability": "instock", "gtin": "4901234567890", "brand": "",
-           "title": "送料無料 ホッケー スティック", "color": "#ff0000", "sale_price": "980.123 JPY",
+           "title": "送料無料 ベーグル 詰め合わせ", "color": "#ff0000", "sale_price": "980.123 JPY",
            "availability_date": "", "custom_label_0": "y" * 101, "pause": "forever"}
     del bad["description"]
     out = feed.feed_check(bad)
@@ -329,13 +329,13 @@ def test_フィード_必須と字数と書式():
 def test_フィード_CSVとTSV(tmp_path):
     p = tmp_path / "feed.tsv"
     p.write_text("id\ttitle\tdescription\timage_link\tprice\tavailability\tbrand\tgtin\tmy_col\n"
-                 "A1\tホッケー\t説明\thttps://e/a.jpg\t1980 JPY\tin_stock\tX\t4901234567894\tz\n"
-                 "A2\tホッケー\t説明\thttps://e/b.jpg\t0 JPY\tsold\tX\t4901234567894\tz\n", encoding="utf-8")
+                 "A1\tベーグル\t説明\thttps://e/a.jpg\t1980 JPY\tin_stock\tX\t4901234567894\tz\n"
+                 "A2\tベーグル\t説明\thttps://e/b.jpg\t0 JPY\tsold\tX\t4901234567894\tz\n", encoding="utf-8")
     out = feed.feed_check(csv_path=str(p))
     assert out["入力"]["行数"] == 2 and out["件数"]["所見のある行"] == 1 and out["行"][0]["行"] == 2
     assert out["知識ベースの表に無い属性（点検していない）"] == ["my_col"]
     c = tmp_path / "feed.csv"
-    c.write_bytes("id,title,description,image_link,price,availability,brand,gtin\nA1,ホッケー,説明,u,1980 JPY,in_stock,X,4901234567894\n".encode("cp932"))
+    c.write_bytes("id,title,description,image_link,price,availability,brand,gtin\nA1,ベーグル,説明,u,1980 JPY,in_stock,X,4901234567894\n".encode("cp932"))
     assert feed.feed_check(csv_path=str(c))["件数"]["所見"] == 0  # Shift_JIS も読む
     with pytest.raises(ValueError):
         feed.feed_check()

@@ -145,15 +145,15 @@ def test_合計と合計の頭打ち():
 
 
 def test_キーワードの文字と言語の食い違い():
-    assert forecast.script_notes(["ホッケー ルール"], "ja") == []
-    notes = forecast.script_notes(["ホッケー ルール", "handball"], "en")
+    assert forecast.script_notes(["ベーグル レシピ"], "ja") == []
+    notes = forecast.script_notes(["ベーグル レシピ", "bagel"], "en")
     assert len(notes) == 1 and "日本語のキーワード" in notes[0] and "en" in notes[0]
-    assert "英数字だけ" in forecast.script_notes(["handball teams", "ホッケー"], "ja")[0]
-    assert "未定" in forecast.script_notes(["ホッケー"], None)[0]
+    assert "英数字だけ" in forecast.script_notes(["bagel recipe", "ベーグル"], "ja")[0]
+    assert "未定" in forecast.script_notes(["ベーグル"], None)[0]
 
 
 def test_キーワードは全角半角と大小をそろえて照らす():
-    assert forecast.normalize("ＨＡＮＤＢＡＬＬ　ルール ") == forecast.normalize("handball ルール")
+    assert forecast.normalize("ＢＡＧＥＬ　レシピ ") == forecast.normalize("bagel レシピ")
 
 
 PROJ = {"表示回数": {"低": 304, "中": 608, "高": 912}, "クリック数": {"低": 15.2, "中": 30.4, "高": 60.8},
@@ -161,7 +161,7 @@ PROJ = {"表示回数": {"低": 304, "中": 608, "高": 912}, "クリック数":
 
 
 def test_見込みを記録して読む(_log):
-    rows = [{"キーワード": "ホッケー ルール", "月間検索数": 1000, "見込み（月）": PROJ},
+    rows = [{"キーワード": "ベーグル レシピ", "月間検索数": 1000, "見込み（月）": PROJ},
             {"キーワード": "検索数なし", "月間検索数": None, "見込み（月）": None}]
     now = datetime(2026, 11, 11, 12, 0, tzinfo=timezone.utc)
     r = forecast.record("1112223333", rows, PROJ, "2026-05-15〜2026-11-10", 1500, now=now)
@@ -169,15 +169,15 @@ def test_見込みを記録して読む(_log):
     forecast.record("4445556666", rows, PROJ, "x", None)
     mine = forecast.read_records("1112223333")
     assert len(mine) == 1 and len(forecast.read_records()) == 2
-    assert [k["キーワード"] for k in mine[0]["キーワード"]] == ["ホッケー ルール"]  # 見込みが出たものだけ残す
+    assert [k["キーワード"] for k in mine[0]["キーワード"]] == ["ベーグル レシピ"]  # 見込みが出たものだけ残す
     assert mine[0]["1 日の予算（円）"] == 1500 and mine[0]["合計の見込み（月）"] == PROJ
-    assert "ホッケー" in (_log / "forecasts.jsonl").read_text(encoding="utf-8")
+    assert "ベーグル" in (_log / "forecasts.jsonl").read_text(encoding="utf-8")
 
 
 def test_見込みと実績を並べる():
-    entry = {"キーワード": [{"キーワード": "ホッケー ルール", "月間検索数": 1000, "見込み（月）": PROJ},
-                       {"キーワード": "ホッケー とは", "月間検索数": 500, "見込み（月）": PROJ}]}
-    actual = {forecast.normalize("ホッケー　ルール"): {"impressions": 150, "clicks": 9, "cost_micros": 7_000_000_000}}
+    entry = {"キーワード": [{"キーワード": "ベーグル レシピ", "月間検索数": 1000, "見込み（月）": PROJ},
+                       {"キーワード": "ベーグル とは", "月間検索数": 500, "見込み（月）": PROJ}]}
+    actual = {forecast.normalize("ベーグル　レシピ"): {"impressions": 150, "clicks": 9, "cost_micros": 7_000_000_000}}
     out = forecast.compare(entry, actual, "2026-11-01", "2026-11-10")   # 10 日 → 月の見込み × 10/30.4
     assert out["日数"] == 10
     row = out["行"][0]

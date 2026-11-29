@@ -19,7 +19,7 @@ def M(imp=0, clicks=0, yen=0, conv=0.0, **extra):
 CUSTOMER = NS(customer=NS(id=1112223333, descriptive_name="テスト用", currency_code="JPY", time_zone="Asia/Tokyo", manager=False))
 CAMP = dict(id=1, name="検索A", status=E("ENABLED"), advertising_channel_type=E("SEARCH"))
 PAUSED = dict(id=2, name="止めている", status=E("PAUSED"), advertising_channel_type=E("SEARCH"))
-GROUP = NS(id=10, name="ルール", status=E("ENABLED"))
+GROUP = NS(id=10, name="レシピ", status=E("ENABLED"))
 
 
 def policy(status="APPROVED"):
@@ -41,8 +41,8 @@ def api_rows():
         ad_group_ad=NS(
             status=E("ENABLED"), ad_strength=E("POOR"), policy_summary=policy(),
             ad=NS(id=777, type_=E("RESPONSIVE_SEARCH_AD"), final_urls=["https://example.com/rule/?utm_source=google"],
-                  responsive_search_ad=NS(headlines=[NS(text=f"ホッケーのルール {i}") for i in range(3)],
-                                          descriptions=[NS(text="説明")] * 2, path1="ホッケー", path2="")),
+                  responsive_search_ad=NS(headlines=[NS(text=f"ベーグルのレシピ {i}") for i in range(3)],
+                                          descriptions=[NS(text="説明")] * 2, path1="ベーグル", path2="")),
         ),
     )
     criterion = lambda text, negative=False, serving="ELIGIBLE": NS(  # noqa: E731
@@ -68,14 +68,14 @@ def api_rows():
         "ad_group_asset": [NS(campaign=NS(**CAMP), ad_group=GROUP,
                               ad_group_asset=NS(field_type=E("AD_IMAGE"), status=E("ENABLED"), primary_status=E("PENDING")),
                               asset=NS(id=99, policy_summary=policy("UNSPECIFIED")))],
-        "ad_group_criterion": [criterion("ホッケー ルール"), criterion("ルール ホッケー"), criterion("グローブ", negative=True)],
+        "ad_group_criterion": [criterion("ベーグル レシピ"), criterion("レシピ ベーグル"), criterion("冷凍", negative=True)],
         "campaign_criterion": [],
         "shared_criterion": [],
         "campaign_shared_set": [],
         "search_term_view": [
-            NS(campaign=NS(id=1, name="検索A"), ad_group=NS(id=10, name="ルール"),
+            NS(campaign=NS(id=1, name="検索A"), ad_group=NS(id=10, name="レシピ"),
                search_term_view=NS(search_term=t, status=E("NONE")), metrics=M(imp, clicks, yen))
-            for t, imp, clicks, yen in [("ホッケー ルール", 60, 8, 9919), ("live sports", 30, 0, 0), ("ホッケー グローブ", 20, 0, 0)]
+            for t, imp, clicks, yen in [("ベーグル レシピ", 60, 8, 9919), ("fresh bread", 30, 0, 0), ("ベーグル 冷凍", 20, 0, 0)]
         ],
         "ad_group_ad_asset_view": [],
         "ai_max_search_term_ad_combination_view": [],
@@ -118,7 +118,7 @@ def test_広告文と表示オプション():
     ad = group["広告"][0]
     assert ad["有効性"] == "低い" and ad["審査"] == "承認済み（審査済み）"
     assert ad["見出しの本数"] == 3 and ad["説明文の本数"] == 2
-    assert ad["見出し"][0] == "ホッケーのルール 0" and ad["表示パス"] == "ホッケー"
+    assert ad["見出し"][0] == "ベーグルのレシピ 0" and ad["表示パス"] == "ベーグル"
     assert set(out["表示オプション（アカウント単位）"]) == {"サイトリンク", "コールアウト", "構造化スニペット", "画像"}
 
 
@@ -142,23 +142,23 @@ def test_自動で作られた文が無いときはまだ無いと返す():
 
 def test_自動で作られた文があるとき():
     rows = api_rows()
-    base = dict(campaign=NS(id=1, name="検索A"), ad_group=NS(id=10, name="ルール"))
+    base = dict(campaign=NS(id=1, name="検索A"), ad_group=NS(id=10, name="レシピ"))
     rows["ad_group_ad_asset_view"] = [NS(**base, ad_group_ad_asset_view=NS(field_type=E("HEADLINE"), performance_label=E("GOOD"),
                                                                            source=E("AUTOMATICALLY_CREATED")),
-                                         asset=NS(text_asset=NS(text="6人制ホッケーの見どころ"), source=E("AUTOMATICALLY_CREATED")),
+                                         asset=NS(text_asset=NS(text="全粒粉ベーグルの選び方"), source=E("AUTOMATICALLY_CREATED")),
                                          metrics=M(40, 3, 900))]
     rows["ai_max_search_term_ad_combination_view"] = [
-        NS(**base, ai_max_search_term_ad_combination_view=NS(search_term=t, headline="6人制ホッケーの見どころ",
-                                                             landing_page="https://example.com/teams/"), metrics=M(imp, 1, 300))
-        for t, imp in [("ホッケー 6人制", 10), ("ホッケー teams", 5)]]
-    rows["landing_page_view"] = [NS(**base, landing_page_view=NS(unexpanded_final_url="https://example.com/teams/"),
+        NS(**base, ai_max_search_term_ad_combination_view=NS(search_term=t, headline="全粒粉ベーグルの選び方",
+                                                             landing_page="https://example.com/recipes/"), metrics=M(imp, 1, 300))
+        for t, imp in [("ベーグル 全粒粉", 10), ("ベーグル recipe", 5)]]
+    rows["landing_page_view"] = [NS(**base, landing_page_view=NS(unexpanded_final_url="https://example.com/recipes/"),
                                     segments=NS(landing_page_source=E("AUTOMATIC")), metrics=M(15, 2, 600))]
     out = tools.get_generated_text("1112223333", "2026-10-01", "2026-10-31", run=fake_run(rows))
     text = out["自動で作られた見出し・説明文"][0]
-    assert text["文"] == "6人制ホッケーの見どころ" and text["種類"] == "見出し" and text["評価"] == "良"
+    assert text["文"] == "全粒粉ベーグルの選び方" and text["種類"] == "見出し" and text["評価"] == "良"
     assert text["費用（円）"] == 900
     combo = out["見出しと着地 URL の組み合わせ"]
-    assert len(combo) == 1 and combo[0]["表示回数"] == 15 and combo[0]["着地 URL"] == "https://example.com/teams/"
+    assert len(combo) == 1 and combo[0]["表示回数"] == 15 and combo[0]["着地 URL"] == "https://example.com/recipes/"
     assert out["着地 URL"][0]["選ばれ方"] == "Google が自動で選択"
     assert out["件数"]["うち Google が自動で選んだ着地 URL"] == 1
     assert "micros" not in json.dumps(out, ensure_ascii=False)
@@ -183,7 +183,7 @@ def test_点検の実行(tmp_path):
         assert f["誰の意見"] == "AI の提案（未承認）"
     # 成果 0 件、広告文が足りない、表示オプションが無い、語順違いの重複、クリック 0 の語句、地域、LP が遅い、失った表示
     assert set(by) == {"C01", "C02", "C03", "C05", "C06", "C08", "C09", "C10"}
-    assert [c["検索語句"] for c in by["C06"][0]["根拠"]["候補（表示の多い順）"]] == ["live sports"]  # グローブは除外済み
+    assert [c["検索語句"] for c in by["C06"][0]["根拠"]["候補（表示の多い順）"]] == ["fresh bread"]  # 冷凍は除外済み
     weights = [f["重さ"] for f in out["所見"]]
     assert weights == sorted(weights, key={"大": 0, "中": 1, "小": 2}.get)
     saved = json.loads(Path(out["全部の結果の保存先"]).read_text(encoding="utf-8"))
@@ -257,7 +257,7 @@ def test_段2の問い合わせ文():
         gaql.generated_text_queries("2026-10-31", "2026-10-01")
 
 
-def _text_row(text, link, asset, imp=10, field="HEADLINE", group="ルール"):
+def _text_row(text, link, asset, imp=10, field="HEADLINE", group="レシピ"):
     return NS(campaign=NS(id=1, name="検索A"), ad_group=NS(id=10, name=group),
               ad_group_ad_asset_view=NS(field_type=E(field), performance_label=E("PENDING"), source=E(link)),
               asset=NS(text_asset=NS(text=text), source=E(asset)), metrics=M(imp, 1, 100))
@@ -266,27 +266,27 @@ def _text_row(text, link, asset, imp=10, field="HEADLINE", group="ルール"):
 def test_アセットの出どころが広告主でも_つながりの側が自動なら_Googleが足した文として拾う():
     rows = api_rows()
     rows["ad_group_ad_asset_view"] = [
-        _text_row("観戦ガイド", "ADVERTISER", "ADVERTISER"),
+        _text_row("焼き方ガイド", "ADVERTISER", "ADVERTISER"),
         _text_row("初心者でも楽しめる", "ADVERTISER", "ADVERTISER"),
-        _text_row("ルールが分かる観戦の手引き", "AUTOMATICALLY_CREATED", "ADVERTISER"),  # 2026-11-24 実物で見た形
+        _text_row("レシピが分かる焼き方の手引き", "AUTOMATICALLY_CREATED", "ADVERTISER"),  # API の返り値の形（つながりの側だけが自動で作成）
         _text_row("無料で読める", "ADVERTISER", "AUTOMATICALLY_CREATED", field="DESCRIPTION"),
     ]
-    base = dict(campaign=NS(id=1, name="検索A"), ad_group=NS(id=10, name="ルール"))
+    base = dict(campaign=NS(id=1, name="検索A"), ad_group=NS(id=10, name="レシピ"))
     rows["ai_max_search_term_ad_combination_view"] = [
         NS(**base, ai_max_search_term_ad_combination_view=NS(search_term="q", headline=h, landing_page="https://example.com/"),
            metrics=M(5, 0, 0))
-        for h in ["観戦ガイド | 初心者でも楽しめる", "ルールが分かる観戦の手引き | 観戦ガイド", "どこにも無い見出し"]]
+        for h in ["焼き方ガイド | 初心者でも楽しめる", "レシピが分かる焼き方の手引き | 焼き方ガイド", "どこにも無い見出し"]]
     out = tools.get_generated_text("1112223333", "2026-10-01", "2026-10-31", run=fake_run(rows))
     got = {t["文"]: t for t in out["自動で作られた見出し・説明文"]}
-    assert set(got) == {"ルールが分かる観戦の手引き", "無料で読める"}
-    assert got["ルールが分かる観戦の手引き"]["つながりの出どころ"] == "自動で作成"
-    assert got["ルールが分かる観戦の手引き"]["アセットの出どころ"] == "広告主"
+    assert set(got) == {"レシピが分かる焼き方の手引き", "無料で読める"}
+    assert got["レシピが分かる焼き方の手引き"]["つながりの出どころ"] == "自動で作成"
+    assert got["レシピが分かる焼き方の手引き"]["アセットの出どころ"] == "広告主"
     assert got["無料で読める"]["アセットの出どころ"] == "自動で作成"
     assert out["件数"]["自動で作られた見出し・説明文"] == 2
     assert out["件数"]["入稿した見出し・説明文（表示があったもの）"] == 2
     origin = {c["見出し"]: c["見出しの作り手"] for c in out["見出しと着地 URL の組み合わせ"]}
-    assert origin["観戦ガイド | 初心者でも楽しめる"] == tools.ORIGIN_ADVERTISER
-    assert origin["ルールが分かる観戦の手引き | 観戦ガイド"] == tools.ORIGIN_GOOGLE
+    assert origin["焼き方ガイド | 初心者でも楽しめる"] == tools.ORIGIN_ADVERTISER
+    assert origin["レシピが分かる焼き方の手引き | 焼き方ガイド"] == tools.ORIGIN_GOOGLE
     assert origin["どこにも無い見出し"] == tools.ORIGIN_OTHER
     text = json.dumps(out, ensure_ascii=False)
     assert "ここに出る文は Google が自動で作ったもの" not in text  # 組み合わせの欄に付けていた誤った断り
@@ -306,12 +306,12 @@ def test_入稿した文を読めない広告グループの組み合わせは_�
 def test_Googleが足した文の区切りが全角でも半角でも_同じ文として見分ける():
     rows = api_rows()
     rows["ad_group_ad_asset_view"] = [
-        _text_row("観戦ガイド", "ADVERTISER", "ADVERTISER"),
+        _text_row("焼き方ガイド", "ADVERTISER", "ADVERTISER"),
         _text_row("前半 | 後半", "AUTOMATICALLY_CREATED", "ADVERTISER"),  # 文では半角の「 | 」
     ]
     rows["ai_max_search_term_ad_combination_view"] = [
-        NS(campaign=NS(id=1, name="検索A"), ad_group=NS(id=10, name="ルール"),
-           ai_max_search_term_ad_combination_view=NS(search_term="q", headline="観戦ガイド | 前半｜後半",  # 組み合わせでは全角の「｜」
+        NS(campaign=NS(id=1, name="検索A"), ad_group=NS(id=10, name="レシピ"),
+           ai_max_search_term_ad_combination_view=NS(search_term="q", headline="焼き方ガイド | 前半｜後半",  # 組み合わせでは全角の「｜」
                                                      landing_page="https://example.com/"), metrics=M(5, 0, 0))]
     out = tools.get_generated_text("1112223333", "2026-10-01", "2026-10-31", run=fake_run(rows))
     assert out["見出しと着地 URL の組み合わせ"][0]["見出しの作り手"] == tools.ORIGIN_GOOGLE
@@ -319,7 +319,7 @@ def test_Googleが足した文の区切りが全角でも半角でも_同じ文�
 
 def test_広げた着地ページと一緒に出た文():
     rows = api_rows()
-    base = dict(campaign=NS(id=1, name="検索A"), ad_group=NS(id=10, name="ルール"))
+    base = dict(campaign=NS(id=1, name="検索A"), ad_group=NS(id=10, name="レシピ"))
     rows["expanded_landing_page_view"] = [
         NS(**base, expanded_landing_page_view=NS(expanded_final_url=u), metrics=M(imp, 1, 100))
         for u, imp in [("https://example.com/a/", 7), ("https://example.com/b/?utm_source=google", 3), ("https://example.com/a/", 2)]]

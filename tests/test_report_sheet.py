@@ -213,10 +213,10 @@ def _detail_run(seen):
                 ad = NS(id=77, type_=E("RESPONSIVE_SEARCH_AD"), responsive_search_ad=NS(headlines=[NS(text="見出し")]))
                 rows.append(NS(**base, ad_group_ad=NS(ad=ad), metrics=M(100 * k, 10 * k, 1000 * k, 1)))
             elif " FROM keyword_view " in query:
-                crit = NS(criterion_id=5, keyword=NS(text="ホッケー 観戦", match_type=E("PHRASE")))
+                crit = NS(criterion_id=5, keyword=NS(text="ベーグル 通販", match_type=E("PHRASE")))
                 rows.append(NS(**base, ad_group_criterion=crit, metrics=M(60 * k, 6 * k, 600 * k, 1)))
             else:
-                rows.append(NS(**base, search_term_view=NS(search_term="ホッケー 観戦 ルール"), metrics=M(30 * k, 3 * k, 300 * k, 0)))
+                rows.append(NS(**base, search_term_view=NS(search_term="ベーグル 通販 レシピ"), metrics=M(30 * k, 3 * k, 300 * k, 0)))
         return rows
     return run
 
@@ -327,7 +327,7 @@ def test_読んだ行は束に残して使い回す_作り直しの要求():
 
 
 def test_グラフは全部_系列があり_単価のグラフは正しい列と行を指す():
-    """2026-11-21: 日別・週別のコンバージョン単価のグラフが空だった。先頭の日・週の "—" の文字で、
+    """日別・週別のコンバージョン単価のグラフが空になっていた不具合。先頭の日・週の "—" の文字で、
     シートが addChart の系列を落としていた。グラフが読む範囲には "—" を入れない。"""
     _, p, _ = _full_plan()
     later = p["あとで送る要求"]

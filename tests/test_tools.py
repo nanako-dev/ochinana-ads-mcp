@@ -107,7 +107,7 @@ def test_キーワードは除外を別の欄で返す():
     run = fake_run({
         "customer": [CUSTOMER],
         "ad_group_criterion": [
-            NS(campaign=NS(name="検索A"), ad_group=NS(name="G1"), ad_group_criterion=crit("ホッケー 初心者", False)),
+            NS(campaign=NS(name="検索A"), ad_group=NS(name="G1"), ad_group_criterion=crit("ベーグル 手作り", False)),
             NS(campaign=NS(name="検索A"), ad_group=NS(name="G1"), ad_group_criterion=crit("中古", True)),
         ],
         "campaign_criterion": [
@@ -121,7 +121,7 @@ def test_キーワードは除外を別の欄で返す():
     })
     out = tools.get_keywords("1112223333", run=run)
     assert list(out)[:3] == ["対象アカウント", "期間", "単位"]
-    assert [r["キーワード"] for r in out["キーワード"]] == ["ホッケー 初心者"]
+    assert [r["キーワード"] for r in out["キーワード"]] == ["ベーグル 手作り"]
     assert sorted(r["キーワード"] for r in out["除外キーワード"]) == ["used", "中古", "求人"]
     assert all(r["negative"] is False for r in out["キーワード"])
     assert all(r["negative"] is True for r in out["除外キーワード"])

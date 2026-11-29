@@ -20,8 +20,8 @@ def camp(**over):
 def ad(group=G1, **over):
     base = {"campaign_id": CAMP_ID, "ad_group_id": group, "ad_id": 100 + group, "type": "RESPONSIVE_SEARCH_AD",
             "status": "ENABLED", "strength": "GOOD", "approval": "APPROVED", "review": "REVIEWED",
-            "headlines": [f"ホッケーのルール {i}" for i in range(15)], "descriptions": ["説明"] * 4,
-            "final_urls": ["https://example.com/handball/"], "path1": "ホッケー", "path2": "ルール"}
+            "headlines": [f"ベーグルのレシピ {i}" for i in range(15)], "descriptions": ["説明"] * 4,
+            "final_urls": ["https://example.com/bagel/"], "path1": "ベーグル", "path2": "レシピ"}
     return {**base, **over}
 
 
@@ -56,13 +56,13 @@ def healthy(**over):
     snap = {
         "campaigns": [camp()],
         "conversion_setup": setup(),
-        "ad_groups": [{"campaign_id": CAMP_ID, "id": G1, "name": "ルール", "status": "ENABLED"}],
+        "ad_groups": [{"campaign_id": CAMP_ID, "id": G1, "name": "レシピ", "status": "ENABLED"}],
         "ads": [ad()],
         "asset_links": [link("SITELINK")] * 6 + [link("CALLOUT")] * 4 + [link("STRUCTURED_SNIPPET")]
                        + [link("AD_IMAGE", "ad_group", G1)] * 3,
-        "keywords": [kw("ホッケー ルール"), kw("ホッケー 初心者", match="PHRASE")],
+        "keywords": [kw("ベーグル レシピ"), kw("ベーグル 手作り", match="PHRASE")],
         "negatives": [],
-        "search_terms": [term("ホッケー ルール", 40, 5), term("ホッケー とは", 2)],
+        "search_terms": [term("ベーグル レシピ", 40, 5), term("ベーグル とは", 2)],
         "lp_audits": [lp_audit()],
     }
     return {**snap, **over}
@@ -258,10 +258,10 @@ def test_C03_階層をまたいで数える():
                                                                          link("AD_IMAGE", "ad_group", G1)]
     assert statuses(run("C03", healthy(asset_links=links))) == ["問題なし"]
     # ほかの広告グループに付いているだけでは数えない
-    groups = [{"campaign_id": CAMP_ID, "id": G1, "name": "ルール", "status": "ENABLED"},
-              {"campaign_id": CAMP_ID, "id": G2, "name": "日程", "status": "ENABLED"}]
+    groups = [{"campaign_id": CAMP_ID, "id": G1, "name": "レシピ", "status": "ENABLED"},
+              {"campaign_id": CAMP_ID, "id": G2, "name": "営業日", "status": "ENABLED"}]
     f = one_finding(run("C03", healthy(asset_links=links, ad_groups=groups)))
-    assert f["根拠"]["無い種類と広告グループ"] == {"構造化スニペット": ["日程"], "画像": ["日程"]}
+    assert f["根拠"]["無い種類と広告グループ"] == {"構造化スニペット": ["営業日"], "画像": ["営業日"]}
 
 
 def test_C03_数が少ないだけなら小_止まっているものは数えない():
@@ -274,16 +274,16 @@ def test_C03_数が少ないだけなら小_止まっているものは数えな
 # ---- C04 キーワードと広告のずれ ----
 
 def test_C04_語が1つも出てこないキーワード():
-    kws = [kw("ホッケー ルール"), kw("サッカー 観戦"), kw("ソフトボール")]
+    kws = [kw("ベーグル レシピ"), kw("ケーキ 通販"), kw("ドーナツ")]
     f = one_finding(run("C04", healthy(keywords=kws)))
-    assert f["根拠"]["該当するキーワード"] == ["サッカー 観戦", "ソフトボール"]
+    assert f["根拠"]["該当するキーワード"] == ["ケーキ 通販", "ドーナツ"]
     assert f["重さ"] == "大"  # 3 個のうち 2 個（半分を超える）
 
 
 def test_C04_一部でも出てくれば挙げない_全角半角と大文字小文字はそろえる():
-    kws = [kw("ＨＡＮＤＢＡＬＬ"), kw("ホッケー とは"), kw("example 評判"), kw("ルール"), kw("観戦")]
+    kws = [kw("ＢＡＧＥＬ"), kw("ベーグル とは"), kw("example 評判"), kw("レシピ"), kw("通販")]
     f = one_finding(run("C04", healthy(keywords=kws)))
-    assert f["根拠"]["該当するキーワード"] == ["観戦"] and f["重さ"] == "中"
+    assert f["根拠"]["該当するキーワード"] == ["通販"] and f["重さ"] == "中"
 
 
 def test_C04_広告が無ければ判定できない():
@@ -294,17 +294,17 @@ def test_C04_広告が無ければ判定できない():
 # ---- C05 語順だけ違う重複 ----
 
 def test_C05_語順だけ違う部分一致():
-    kws = [kw("スポーツ ホッケー"), kw("ホッケー スポーツ"), kw("ホッケー　ルール"), kw("ルール ホッケー", match="PHRASE"),
-           kw("ホッケー ルール", status="PAUSED")]
+    kws = [kw("パン ベーグル"), kw("ベーグル パン"), kw("ベーグル　レシピ"), kw("レシピ ベーグル", match="PHRASE"),
+           kw("ベーグル レシピ", status="PAUSED")]
     f = one_finding(run("C05", healthy(keywords=kws)))
     assert f["根拠"]["重複の組の数"] == 1
-    assert f["根拠"]["重複の組"] == [["スポーツ ホッケー（ルール）", "ホッケー スポーツ（ルール）"]]
+    assert f["根拠"]["重複の組"] == [["パン ベーグル（レシピ）", "ベーグル パン（レシピ）"]]
 
 
 def test_C05_広告グループをまたいでも拾う():
-    groups = [{"campaign_id": CAMP_ID, "id": G1, "name": "ルール", "status": "ENABLED"},
-              {"campaign_id": CAMP_ID, "id": G2, "name": "SIX", "status": "ENABLED"}]
-    kws = [kw("ホッケー"), kw("ホッケー", group=G2)]
+    groups = [{"campaign_id": CAMP_ID, "id": G1, "name": "レシピ", "status": "ENABLED"},
+              {"campaign_id": CAMP_ID, "id": G2, "name": "SET", "status": "ENABLED"}]
+    kws = [kw("ベーグル"), kw("ベーグル", group=G2)]
     assert one_finding(run("C05", healthy(keywords=kws, ad_groups=groups, ads=[ad(), ad(G2)])))["根拠"]["重複の組の数"] == 1
 
 
@@ -315,12 +315,12 @@ def test_C05_重複なし():
 # ---- C06 クリック 0 の検索語句 ----
 
 def test_C06_クリック0で表示が積もる語句():
-    terms = [term("ホッケー ルール", 40, 5), term("ホッケー グローブ", 12), term("live sports", 9),
-             term("ホッケー とは", 2), term("ホッケー 用品", 7, status="EXCLUDED")]
+    terms = [term("ベーグル レシピ", 40, 5), term("ベーグル 冷凍", 12), term("fresh bread", 9),
+             term("ベーグル とは", 2), term("ベーグル 保存", 7, status="EXCLUDED")]
     f = one_finding(run("C06", healthy(search_terms=terms)))
     assert f["根拠"]["候補（表示の多い順）"] == [
-        {"検索語句": "ホッケー グローブ", "表示回数": 12, "キーワードに登録済み": False},
-        {"検索語句": "live sports", "表示回数": 9, "キーワードに登録済み": False}]
+        {"検索語句": "ベーグル 冷凍", "表示回数": 12, "キーワードに登録済み": False},
+        {"検索語句": "fresh bread", "表示回数": 9, "キーワードに登録済み": False}]
     assert f["根拠"]["候補の表示回数"] == 21
     assert f["根拠"]["見えている検索語句の数"] == 5
     assert f["根拠"]["すでに除外語句で止まる見込みなので外した数"] == 1
@@ -328,31 +328,31 @@ def test_C06_クリック0で表示が積もる語句():
 
 
 def test_C06_もう除外語句で止まる語は候補から外す():
-    terms = [term("ホッケー ルール", 80, 5), term("ホッケー グローブ 通販", 12), term("live sports", 9), term("チケット ホッケー", 6)]
-    negatives = [{"campaign_id": CAMP_ID, "ad_group_id": None, "text": "グローブ", "match": "PHRASE"},
-                 {"campaign_id": CAMP_ID, "ad_group_id": G2, "text": "live", "match": "PHRASE"},   # 別の広告グループ
-                 {"campaign_id": CAMP_ID, "ad_group_id": None, "text": "ホッケー チケット", "match": "BROAD"}]
+    terms = [term("ベーグル レシピ", 80, 5), term("ベーグル 冷凍 通販", 12), term("fresh bread", 9), term("予約 ベーグル", 6)]
+    negatives = [{"campaign_id": CAMP_ID, "ad_group_id": None, "text": "冷凍", "match": "PHRASE"},
+                 {"campaign_id": CAMP_ID, "ad_group_id": G2, "text": "fresh", "match": "PHRASE"},   # 別の広告グループ
+                 {"campaign_id": CAMP_ID, "ad_group_id": None, "text": "ベーグル 予約", "match": "BROAD"}]
     f = one_finding(run("C06", healthy(search_terms=terms, negatives=negatives)))
-    assert [c["検索語句"] for c in f["根拠"]["候補（表示の多い順）"]] == ["live sports"]
+    assert [c["検索語句"] for c in f["根拠"]["候補（表示の多い順）"]] == ["fresh bread"]
     assert f["根拠"]["すでに除外語句で止まる見込みなので外した数"] == 2
     assert f["重さ"] == "小"
 
 
 def test_除外語句の当たり方():
-    assert checks.blocked_by_negative("ホッケー グッズ", "グッズ", "PHRASE")
-    assert checks.blocked_by_negative("ホッケーグッズ 通販", "グッズ", "PHRASE")
-    assert not checks.blocked_by_negative("ホッケー 用品", "グッズ", "PHRASE")
-    assert checks.blocked_by_negative("live sports", "LIVE SPORTS", "EXACT")
-    assert not checks.blocked_by_negative("live sports today", "live sports", "EXACT")
-    assert checks.blocked_by_negative("チケット 安い ホッケー", "ホッケー チケット", "BROAD")
-    assert not checks.blocked_by_negative("ホッケー 日程", "ホッケー チケット", "BROAD")
-    assert not checks.blocked_by_negative("sports live", "live sports", "PHRASE")  # フレーズ一致は語順も見る
+    assert checks.blocked_by_negative("ベーグル ギフト", "ギフト", "PHRASE")
+    assert checks.blocked_by_negative("ベーグルギフト 通販", "ギフト", "PHRASE")
+    assert not checks.blocked_by_negative("ベーグル 保存", "ギフト", "PHRASE")
+    assert checks.blocked_by_negative("fresh bread", "FRESH BREAD", "EXACT")
+    assert not checks.blocked_by_negative("fresh bread today", "fresh bread", "EXACT")
+    assert checks.blocked_by_negative("予約 安い ベーグル", "ベーグル 予約", "BROAD")
+    assert not checks.blocked_by_negative("ベーグル 営業日", "ベーグル 予約", "BROAD")
+    assert not checks.blocked_by_negative("bread fresh", "fresh bread", "PHRASE")  # フレーズ一致は語順も見る
 
 
 def test_C06_キーワードに登録済みの語には印を付ける():
-    terms = [term("ホッケー ルール", 80, 5), term("ホッケー ルール ブック", 12, status="ADDED")]
+    terms = [term("ベーグル レシピ", 80, 5), term("ベーグル レシピ 本", 12, status="ADDED")]
     f = one_finding(run("C06", healthy(search_terms=terms)))
-    assert f["根拠"]["候補（表示の多い順）"] == [{"検索語句": "ホッケー ルール ブック", "表示回数": 12, "キーワードに登録済み": True}]
+    assert f["根拠"]["候補（表示の多い順）"] == [{"検索語句": "ベーグル レシピ 本", "表示回数": 12, "キーワードに登録済み": True}]
 
 
 def test_C06_検索語句が無ければ判定できない():
@@ -367,14 +367,14 @@ def test_C06_表示が少ない語だけなら問題なし():
 # ---- C07 検索ボリュームが少ない ----
 
 def test_C07_全部が少ない広告グループ():
-    groups = [{"campaign_id": CAMP_ID, "id": G1, "name": "ルール", "status": "ENABLED"},
-              {"campaign_id": CAMP_ID, "id": G2, "name": "日程", "status": "ENABLED"}]
-    kws = [kw("ホッケー ルール"), kw("ホッケー 初心者", serving="RARELY_SERVED"),
-           kw("2028 ホッケー 日程", G2, serving="RARELY_SERVED"), kw("LA2028 ホッケー", G2, serving="RARELY_SERVED"),
-           kw("ホッケー 日本代表", G2, status="PAUSED")]
+    groups = [{"campaign_id": CAMP_ID, "id": G1, "name": "レシピ", "status": "ENABLED"},
+              {"campaign_id": CAMP_ID, "id": G2, "name": "営業日", "status": "ENABLED"}]
+    kws = [kw("ベーグル レシピ"), kw("ベーグル 手作り", serving="RARELY_SERVED"),
+           kw("2027 ベーグル 新作", G2, serving="RARELY_SERVED"), kw("NY ベーグル", G2, serving="RARELY_SERVED"),
+           kw("ベーグル 人気店", G2, status="PAUSED")]
     results = run("C07", healthy(keywords=kws, ad_groups=groups))
     f = one_finding(results)
-    assert f["対象"] == "検索A / 日程" and f["重さ"] == "大"
+    assert f["対象"] == "検索A / 営業日" and f["重さ"] == "大"
     assert f["根拠"]["検索ボリュームが少ないキーワードの数"] == 2
     assert statuses(results).count("問題なし") == 1
 

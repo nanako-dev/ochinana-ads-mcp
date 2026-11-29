@@ -100,7 +100,7 @@ def test_変更の履歴は前後の値を円にしキャンペーン名と経�
             change("2026-11-17 08:00:00.000000", "CAMPAIGN", "UPDATE", "GOOGLE_ADS_RECOMMENDATIONS_SUBSCRIPTION",
                    ["status"], {"status": "PAUSED"}, {"status": "ENABLED"}),
             change("2026-11-16 08:00:00.000000", "AD_GROUP_CRITERION", "CREATE", "GOOGLE_ADS_AUTOMATED_RULE",
-                   ["keyword.text", "cpc_bid_micros"], {}, {"keyword": NS(text="ホッケー 観戦"), "cpc_bid_micros": 80_000_000}),
+                   ["keyword.text", "cpc_bid_micros"], {}, {"keyword": NS(text="ベーグル 通販"), "cpc_bid_micros": 80_000_000}),
             change("2026-11-20 00:00:00.000000", "CAMPAIGN", "UPDATE", "GOOGLE_ADS_WEB_CLIENT", ["name"],
                    {"name": "a"}, {"name": "b"}),  # 終了日の翌日の 0 時ちょうど（問い合わせの端）は省く
         ],
@@ -113,7 +113,7 @@ def test_変更の履歴は前後の値を円にしキャンペーン名と経�
     assert first["キャンペーン"] == "検索A"
     assert first["変わった項目"] == [{"項目": "amount（円）", "前": 1500, "後": 2000}]
     created = out["行"][2]
-    assert created["操作"] == "作成" and created["変わった項目"] == [{"項目": "keyword.text", "後": "ホッケー 観戦"},
+    assert created["操作"] == "作成" and created["変わった項目"] == [{"項目": "keyword.text", "後": "ベーグル 通販"},
                                                                 {"項目": "cpc_bid（円）", "後": 80}]
     watch = out["見ておきたい変更（自動適用・自動ルール・スクリプト・API など）"]
     assert [w["経路"] for w in watch] == ["最適化案の自動適用（購読）", "自動ルール"]

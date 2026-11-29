@@ -110,14 +110,14 @@ def _kw(text, negative, where="広告グループ"):
 
 def test_除外キーワードは別の欄に分ける():
     rows = [
-        _kw("ホッケー 初心者", False),
+        _kw("ベーグル 手作り", False),
         _kw("中古", True),
-        _kw("ホッケー ルール", False),
+        _kw("ベーグル レシピ", False),
         _kw("求人", True, "キャンペーン"),
         _kw("used", True, "共有の除外リスト「共通」"),
     ]
     normal, negative = convert.split_keywords(rows)
-    assert [r["キーワード"] for r in normal] == ["ホッケー 初心者", "ホッケー ルール"]
+    assert [r["キーワード"] for r in normal] == ["ベーグル 手作り", "ベーグル レシピ"]
     assert [r["キーワード"] for r in negative] == ["中古", "求人", "used"]
     assert all(r["negative"] is False for r in normal)
     assert all(r["negative"] is True for r in negative)
@@ -133,7 +133,7 @@ def test_除外かどうか分からない行は例外にする():
 
 
 def test_除外キーワードが無いときは空の欄():
-    normal, negative = convert.split_keywords([_kw("ホッケー", False)])
+    normal, negative = convert.split_keywords([_kw("ベーグル", False)])
     assert len(normal) == 1 and negative == []
 
 

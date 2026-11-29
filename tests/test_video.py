@@ -229,12 +229,12 @@ def test_手元のffmpegで作った動画を測る(no_kb, tmp_path):
 # ---------------- ad_text_check の動画の種類 ----------------
 
 def test_動画広告の文字数(no_kb):
-    # 管理画面（2026-11-18 の管理画面での確認）: 長い広告見出し 90（必須）、行動を促すフレーズ 10、CTA に付く「広告見出し」30
-    out = specs.ad_text_check("動画リーチ", {"長い見出し": ["小さな会社の広告運用"], "CTA": ["詳しくはこちらへ"], "行動を促すフレーズの見出し": ["OCHINANA"]})
+    # 管理画面の上限: 長い広告見出し 90（必須）、行動を促すフレーズ 10、CTA に付く「広告見出し」30
+    out = specs.ad_text_check("動画リーチ", {"長い見出し": ["小さな会社の広告運用"], "CTA": ["詳しくはこちらへ"], "行動を促すフレーズの見出し": ["架空ベーカリー"]})
     assert out["入力"]["種類"] == "動画リーチ（インストリーム）"
     assert out["入力"]["項目ごとの本数"] == {"長い見出し": 1, "行動を促すフレーズ": 1, "見出し": 1}
     assert any("行動を促すフレーズ 1: 超過" in f for f in out["所見"])  # 全角 8 文字 ＝ 16 ＞ 10
-    out = specs.ad_text_check("動画リーチ", {"長い見出し": ["ホッケーの観戦ガイドで試合の見どころがすぐ分かる" * 2], "行動を促すフレーズ": ["相談してみる"]})
+    out = specs.ad_text_check("動画リーチ", {"長い見出し": ["ベーグルの焼き方ガイドで生地の作り方がすぐ分かる" * 2], "行動を促すフレーズ": ["相談してみる"]})
     assert any("長い見出し 1: 超過（6 超える）" in f for f in out["所見"]) and any("（12／上限 10）" in f for f in out["所見"])  # 管理画面は 96/90・12/10
     out = specs.ad_text_check("動画リーチ", {"行動を促すフレーズの見出し": ["a"]})
     assert any("行動を促すフレーズ が先に要る" in f for f in out["所見"]) and any("長い見出し: 0 本。最少 1 本" in f for f in out["所見"])
@@ -242,7 +242,7 @@ def test_動画広告の文字数(no_kb):
     assert not any("超過" in f for f in out["所見"])
     out = specs.ad_text_check("インフィード", {"見出し": ["一", "二", "三"], "説明文": ["あ" * 18]})
     assert any("最大 2 本" in f for f in out["所見"]) and any("説明文 1: 超過" in f for f in out["所見"])
-    out = specs.ad_text_check("dg動画", {"見出し": ["a"], "長い見出し": ["b"], "説明文": ["c"], "ビジネスの名前": ["OCHINANA"]})
+    out = specs.ad_text_check("dg動画", {"見出し": ["a"], "長い見出し": ["b"], "説明文": ["c"], "ビジネスの名前": ["架空ベーカリー"]})
     assert out["入力"]["種類"] == "デマンド ジェネレーション（動画広告）"
     assert sum("3 本以上" in f for f in out["所見"]) == 3
     out = specs.ad_text_check("shorts", {"見出し": ["あ" * 25]})  # ショートの「見出し」は長い見出しとして数える
@@ -301,12 +301,12 @@ def test_知識ベースが無ければ理由つきで断る(no_kb):
 SCENES = [
     {"開始": 0, "終了": 1.5, "画": "色面が走り込む。右上に小さく社名", "文字": "広告の数字、読めてる？"},
     {"開始": 1.5, "終了": 4.5, "画": "大きな文字", "文字": "読む、点検する、次の一手を出す。"},
-    {"開始": 4.5, "終了": 6, "画": "ロゴと社名 OCHINANA", "文字": "OCHINANA", "行動": "相談してみる"},
+    {"開始": 4.5, "終了": 6, "画": "ロゴと社名 架空ベーカリー", "文字": "架空ベーカリー", "行動": "相談してみる"},
 ]
 
 
 def test_台本を見直す_判定せず問いを返す(mini_kb):
-    out = abcd.storyboard_check(scenes=SCENES, brand_name="OCHINANA", objective="認知", format="バンパー", has_audio=False)
+    out = abcd.storyboard_check(scenes=SCENES, brand_name="架空ベーカリー", objective="認知", format="バンパー", has_audio=False)
     items = {i["番号"]: i for i in out["中核の ABCD と自動で見られる 4 属性"]}
     assert "無音" in " ".join(items["ABCD-A2"]["見つからなかった目印"])
     assert any("最初の 5 秒" in x for x in items["ABCD-B1"]["見つかった目印"])  # 4.5 秒からのロゴ
@@ -320,8 +320,8 @@ def test_台本を見直す_判定せず問いを返す(mini_kb):
 
 
 def test_台本を文で渡す(mini_kb):
-    text = "0-2秒 画: 店員が手を振る 文字: 今日だけ？ 音声: こんにちは、OCHINANA です\n2-5秒 画: 商品の寄り 文字: 軽い\n5-6秒 画: ロゴ 文字: 詳しくはこちら 音声: 詳しくはこちら"
-    out = abcd.storyboard_check(script=text, brand_name="OCHINANA", format="ショート", objective="行動")
+    text = "0-2秒 画: 店員が手を振る 文字: 今日だけ？ 音声: こんにちは、架空ベーカリー です\n2-5秒 画: 商品の寄り 文字: 軽い\n5-6秒 画: ロゴ 文字: 詳しくはこちら 音声: 詳しくはこちら"
+    out = abcd.storyboard_check(script=text, brand_name="架空ベーカリー", format="ショート", objective="行動")
     assert [s["時刻"] for s in out["読んだ場面"]] == ["0〜2 秒", "2〜5 秒", "5〜6 秒"]
     items = {i["番号"]: i for i in out["中核の ABCD と自動で見られる 4 属性"]}
     assert items["ABCD-B2"]["見つかった目印"] and items["ABCD-D2"]["見つかった目印"] and items["ABCD-C1"]["見つかった目印"]
@@ -367,7 +367,7 @@ def test_実物_動画の道具の根拠の行がいまも知識ベースにあ�
     ids = {r["番号"] for r in g["指針"]}
     assert {f"ABCD-{x}" for x in ("A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3", "D1", "D2")} | {"G-01"} <= ids
     assert len(g["公式が示す数字"]) >= 10
-    sb = abcd.storyboard_check(scenes=SCENES, brand_name="OCHINANA", objective="認知", format="バンパー")
+    sb = abcd.storyboard_check(scenes=SCENES, brand_name="架空ベーカリー", objective="認知", format="バンパー")
     assert all(isinstance(i["根拠"], dict) for i in sb["中核の ABCD と自動で見られる 4 属性"])
 
 

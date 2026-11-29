@@ -48,7 +48,7 @@ def api_rows(**over):
         ],
         "geo_target_constant": [NS(geo_target_constant=NS(id=2392, name="Japan", country_code="JP"))],
         "language_constant": [NS(language_constant=NS(id=1005, name="Japanese", code="ja"))],
-        "keyword_view": [kw_row("ホッケー ルール", 46, 3, 2469, 0.15), kw_row("ホッケー", 87, 2, 2029, 0.1777),
+        "keyword_view": [kw_row("ベーグル レシピ", 46, 3, 2469, 0.15), kw_row("ベーグル", 87, 2, 2029, 0.1777),
                          kw_row("ディスプレイの語", 9999, 99, 9999, 0.9, channel="DISPLAY")],
     }
     rows.update(over)
@@ -98,11 +98,11 @@ def _fresh(tmp_path, monkeypatch):
 
 def test_配信量の見込み(tmp_path):
     calls, seen = [], []
-    out = tools.forecast_volume("111-222-3333", ["ホッケー ルール", "ホッケー とは"], run=fake_run(api_rows(), seen),
+    out = tools.forecast_volume("111-222-3333", ["ベーグル レシピ", "ベーグル とは"], run=fake_run(api_rows(), seen),
                                 planner=planner_ok(calls), today=TODAY)
     assert list(out)[:3] == ["対象アカウント", "期間", "単位"]
     assert "2026-05-15〜2026-11-10" in out["期間"]  # 昨日までの 180 日
-    assert calls == [("1112223333", ["ホッケー ルール", "ホッケー とは"], 2392, 1005)]  # 地域と言語はアカウントの既定値
+    assert calls == [("1112223333", ["ベーグル レシピ", "ベーグル とは"], 2392, 1005)]  # 地域と言語はアカウントの既定値
     assert out["地域と言語"]["言語"]["言語コード"] == "ja"
     row = out["行"][0]
     assert row["月間検索数"] == 1000 and row["検索数の出どころ"] == "キーワードプランナー（Google 広告 API）"
@@ -129,7 +129,7 @@ def test_配信量の見込み(tmp_path):
 
 
 def test_キーワードプランナーが断られたら理由と次の手を返す(tmp_path):
-    out = tools.forecast_volume("1112223333", ["ホッケー ルール"], run=fake_run(api_rows()), planner=planner_denied, today=TODAY)
+    out = tools.forecast_volume("1112223333", ["ベーグル レシピ"], run=fake_run(api_rows()), planner=planner_denied, today=TODAY)
     row = out["行"][0]
     assert row["月間検索数"] is None and row["見込み（月）"] is None and row["検索数の出どころ"] == "取れなかった"
     assert "explorer access" in row["見込みを出せない理由"] and "monthly_searches" in row["見込みを出せない理由"]
@@ -143,7 +143,7 @@ def test_検索数を渡せばプランナーを呼ばずに計算する():
     def planner(*args):
         raise AssertionError("呼んではいけない")
 
-    out = tools.forecast_volume("1112223333", ["ホッケー"], daily_budget_yen=100, monthly_searches={"ホッケー": 49500},
+    out = tools.forecast_volume("1112223333", ["ベーグル"], daily_budget_yen=100, monthly_searches={"ベーグル": 49500},
                                 run=fake_run(api_rows()), planner=planner, today=TODAY, record=False)
     row = out["行"][0]
     assert row["月間検索数"] == 49500 and row["検索数の出どころ"] == "渡された値"
@@ -160,13 +160,13 @@ def test_検索数を渡せばプランナーを呼ばずに計算する():
 
 def test_日本語のキーワードなのに言語が英語なら注記する():
     rows = api_rows(language_constant=[NS(language_constant=NS(id=1000, name="English", code="en"))])
-    out = tools.forecast_volume("1112223333", ["ホッケー ルール"], run=fake_run(rows), planner=planner_ok(), today=TODAY, record=False)
+    out = tools.forecast_volume("1112223333", ["ベーグル レシピ"], run=fake_run(rows), planner=planner_ok(), today=TODAY, record=False)
     assert any("日本語のキーワード" in n and "en" in n for n in out["注記"])
 
 
 def test_実績が無いアカウントでは見込みを出さない():
     rows = api_rows(campaign=campaign_rows(0, 0, 0, 0.0), keyword_view=[])
-    out = tools.forecast_volume("1112223333", ["ホッケー"], run=fake_run(rows), planner=planner_ok(), today=TODAY, record=False)
+    out = tools.forecast_volume("1112223333", ["ベーグル"], run=fake_run(rows), planner=planner_ok(), today=TODAY, record=False)
     assert out["行"][0]["見込み（月）"] is None
     assert "実績が無い" in out["行"][0]["見込みを出せない理由"]
 
@@ -183,20 +183,20 @@ def test_見込みの入力を確かめる():
         tools.forecast_volume("1112223333", [f"k{i}" for i in range(51)], run=run)
     with pytest.raises(ValueError, match="予算"):
         tools.forecast_volume("1112223333", ["a"], daily_budget_yen=0, run=run)
-    assert tools._keyword_list("ホッケー ルール、ホッケー とは,ホッケー　ルール") == ["ホッケー ルール", "ホッケー とは"]
+    assert tools._keyword_list("ベーグル レシピ、ベーグル とは,ベーグル　レシピ") == ["ベーグル レシピ", "ベーグル とは"]
 
 
 def test_見込みと実績を比べる():
     run = fake_run(api_rows())
-    made = tools.forecast_volume("1112223333", ["ホッケー ルール", "ホッケー とは"], run=run, planner=planner_ok(), today=TODAY)
+    made = tools.forecast_volume("1112223333", ["ベーグル レシピ", "ベーグル とは"], run=run, planner=planner_ok(), today=TODAY)
     listing = tools.forecast_vs_actual("1112223333", run=run)
     assert listing["件数"] == 1 and listing["行"][0]["id"] == made["記録"]["id"]
-    assert listing["行"][0]["キーワード"] == ["ホッケー ルール", "ホッケー とは"]
+    assert listing["行"][0]["キーワード"] == ["ベーグル レシピ", "ベーグル とは"]
     out = tools.forecast_vs_actual("1112223333", "2026-11-12", "2026-12-11", run=run)   # 30 日
     assert list(out)[:3] == ["対象アカウント", "期間", "単位"] and "30 日" in out["期間"]
     assert out["使った見込み"]["id"] == made["記録"]["id"]
     row = out["行"][0]
-    assert row["キーワード"] == "ホッケー ルール" and row["表示回数"]["実績"] == 46
+    assert row["キーワード"] == "ベーグル レシピ" and row["表示回数"]["実績"] == 46
     assert row["表示回数"]["見込み（期間に換算）"]["中"] == round(182 * 30 / 30.4)
     assert row["費用（円）"]["実績"] == 2469
     assert out["行"][1]["実績"] is None
@@ -237,7 +237,7 @@ def test_入札の目安が返らない語は値なしにする():
         return [{"text": k, "close_variants": [], "avg_monthly_searches": 2900, "monthly": [2900] * 12,
                  "low_bid_micros": 0, "high_bid_micros": 0} for k in keywords]
 
-    out = tools.forecast_volume("1112223333", ["ホッケー ルール"], run=fake_run(api_rows()), planner=planner, today=TODAY, record=False)
+    out = tools.forecast_volume("1112223333", ["ベーグル レシピ"], run=fake_run(api_rows()), planner=planner, today=TODAY, record=False)
     row = out["行"][0]
     assert row["ページ上部に出すための入札の目安（円）"] is None  # [0, 0] と出すと「0 円」に見える
     assert any("値を返さなかった" in n for n in row["注記"])
@@ -245,12 +245,12 @@ def test_入札の目安が返らない語は値なしにする():
 
 
 def test_入札の目安は100万分の1円を円に直す():
-    """2026-11-21 にキーワード プランナーの画面と突き合わせた値（ホッケー 東京: 画面は 2 円と 5 円）。"""
+    """100 万分の 1 円の入札の目安を円に丸める（キーワード プランナーの画面と同じく 2 円と 5 円）。"""
     def planner(cid, keywords, geo_id, language_id):
         return [{"text": k, "close_variants": [], "avg_monthly_searches": 33100, "monthly": [33100] * 12,
                  "low_bid_micros": 1_745_491, "high_bid_micros": 4_808_937} for k in keywords]
 
-    out = tools.forecast_volume("1112223333", ["ホッケー 東京"], run=fake_run(api_rows()), planner=planner, today=TODAY, record=False)
+    out = tools.forecast_volume("1112223333", ["ベーグル 東京"], run=fake_run(api_rows()), planner=planner, today=TODAY, record=False)
     assert out["行"][0]["ページ上部に出すための入札の目安（円）"] == [2, 5]
 
 

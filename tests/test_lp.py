@@ -8,13 +8,13 @@ import pytest
 from ochinana_ads import config, lp
 
 HTML = """<!doctype html><html lang="ja"><head>
-<title> はじめての6人制ホッケー｜観戦ガイド </title>
-<meta name="description" content="ルールと観戦の見方を図解で案内。">
+<title> はじめての全粒粉ベーグル｜焼き方ガイド </title>
+<meta name="description" content="レシピと焼き方のこつを図解で案内。">
 <link rel="canonical" href="https://example.com/">
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-ABC123XYZ"></script>
 <script>gtag('config','G-ABC123XYZ');</script>
 </head><body>
-<h1>はじめての<br>6人制ホッケー</h1><h2>見出し2</h2></body></html>"""
+<h1>はじめての<br>全粒粉ベーグル</h1><h2>見出し2</h2></body></html>"""
 
 PSI = {"lighthouseResult": {
     "lighthouseVersion": "13.0.1",
@@ -69,7 +69,7 @@ def test_受けないURL(bad):
 
 
 def test_受けるURL():
-    assert lp.check_url(" https://handball-teams-guide.example.com/teams/ ") == "https://handball-teams-guide.example.com/teams/"
+    assert lp.check_url(" https://bagel-recipe-guide.example.com/recipes/ ") == "https://bagel-recipe-guide.example.com/recipes/"
 
 
 def test_計測の依頼に付けるのはURLと条件だけ():
@@ -105,9 +105,9 @@ def test_点数が無い結果は失敗にする():
 
 def test_ページの要素とタグ():
     p = lp.parse_page(HTML)
-    assert p["title"] == "はじめての6人制ホッケー｜観戦ガイド"
-    assert p["meta description"] == "ルールと観戦の見方を図解で案内。"
-    assert p["h1"] == ["はじめての 6人制ホッケー"] or p["h1"] == ["はじめての6人制ホッケー"]
+    assert p["title"] == "はじめての全粒粉ベーグル｜焼き方ガイド"
+    assert p["meta description"] == "レシピと焼き方のこつを図解で案内。"
+    assert p["h1"] == ["はじめての 全粒粉ベーグル"] or p["h1"] == ["はじめての全粒粉ベーグル"]
     assert p["h1 の数"] == 1
     assert p["canonical"] == "https://example.com/"
     assert p["言語の指定"] == "ja"

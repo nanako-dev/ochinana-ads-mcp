@@ -283,7 +283,7 @@ uv run ochinana-ads-connect check --media meta
 - キー 1 本は広告アカウント 1 つに効く。道具は読む前に、キーの広告アカウントが指定の ID と同じかを確かめ、違えば読まない。
 - 許可リストの広告アカウントを選ぶのは、本人が端末で `uv run ochinana-ads-connect check --media chatgpt` を動かして行う。`check_connection` にも ChatGPT の広告の段が付く。
 - 成果は既定でクリック 30 日＋ビュー 1 日（公式の既定）。Google の「コンバージョン」と並べるときは `view_through_days=0` で取る。
-- 列と注記の根拠は `../媒体仕様メモ/ChatGPT広告の基礎/65_APIとレポートの取り出し.md` と公式（learn.chatgpt.com/ads/api-overview・learn.chatgpt.com/ads/reporting・developers.openai.com/ads/openapi.json 版 2.3.0）。まだ本物の広告アカウントでは試していない（模擬の応答のテストだけ）。
+- 列と注記の根拠は `kb/ChatGPT広告の基礎/65_APIとレポートの取り出し.md` と公式（learn.chatgpt.com/ads/api-overview・learn.chatgpt.com/ads/reporting・developers.openai.com/ads/openapi.json 版 2.3.0）。まだ本物の広告アカウントでは試していない（模擬の応答のテストだけ）。
 
 ## LINEヤフー広告を読む（使うときだけ。本物のアカウントでは未確認）
 
@@ -297,7 +297,7 @@ uv run ochinana-ads-connect check --media meta
 - レポートは、アカウントに**レポートの定義（ジョブ）を作って読み、読み終えたら（失敗しても）そのジョブを消します**（`add` と `remove`。消すのはこの道具が作ったジョブだけで、広告の設定は変えません）。消せなかったときは「注意」に出すので、管理画面のレポートの一覧から手で消してください。
 - 鍵は `ADS_LINEYAHOO_TOKEN_FILE` が指す JSON から呼ぶ直前に読む。1 時間のアクセストークンは毎回作ってメモリにだけ置く。
 - ID は検索とディスプレイで別なので、`search:1234567` か `display:7654321` と書く。
-- 列と注記の根拠は `../媒体仕様メモ/LINEヤフー広告の基礎/65_APIとレポートの取り出し.md`。
+- 列と注記の根拠は `kb/LINEヤフー広告の基礎/65_APIとレポートの取り出し.md`。
 
 鍵・アプリの作成・申し込みは本人が行う。AI は作らない、貼らない、読まない。
 
@@ -347,7 +347,7 @@ uv run ochinana-ads-connect check --media meta
 9. AI のアプリを起動し直し、「check_connection で確かめて」と頼む。
 
 - Microsoft は、トークンを作るときに新しい更新トークンを返すことがあり、公式は「古いものを捨てて置き換える」と書く。道具は、そのときだけ同じファイルの `refresh_token` を書き換える（ほかの項目はそのまま、権限は 600）。公開クライアントの更新トークンは 90 日などで切れる。パスワードを変えると切れることもある（そのときは 4 からやり直す）。
-- ネイティブのアプリの更新トークンは、取った端末でしか更新できないと公式は書く。トークンは道具を動かす同じ Mac で取る。
+- ネイティブのアプリの更新トークンは、取った端末でしか更新できないと公式は書く。トークンは道具を動かす同じコンピューターで取る。
 
 ## TikTok 広告を読む（使うときだけ。本物のアカウントでは未確認）
 
@@ -357,7 +357,7 @@ TikTok API for Business の Marketing API で、広告アカウントの情報�
 
 - 開発者の登録は**会社だけ**です。会社のドメインのメールと、会社のサイト（公開され、内容がそろい、メールのドメインと合うもの）が要ります。公式に「個人のアカウントや個人の開発者は、いまは受け付けられない」とあります。（本文: register-as-a-developer）
 - 登録の種別は Technology Company・Direct Advertiser・Agency の 3 つです。自社の広告を自分で運用する会社は Direct Advertiser です。（本文）
-- 株式会社 OCHINANA として登録するなら、会社のドメインのメールと会社のサイトが条件に合うかを、先に確かめます。（判断が要る）
+- 会社として登録するときは、会社のドメインのメールと会社のサイトが条件に合うかを、先に確かめます。
 
 ### 審査と日数
 
@@ -465,13 +465,12 @@ TikTok API for Business の Marketing API で、広告アカウントの情報�
 
 ---
 
-## 6. 判断が要ること
+### 使う人が決めること（TikTok）
 
 1. **会社として開発者に登録するか。** 個人は不可。会社のメールのドメインと会社のサイトが条件に合うかを、本人が確かめる。
 2. **広告主の一覧の端点（`/oauth2/advertiser/get/`）を使わない形でよいか。** `secret` を URL に付ける仕様なので使わず、鍵のファイルに `advertiser_ids` を一緒に置いてもらう形にした。
 3. **権限の選び方。** Consolidated Report にはレポートの配信の登録なども入るので、純粋に読むだけではない。この道具は呼ばないが、トークン自体はそれができる。
 4. **v1.3 のままでよいか。** レポートの v2.0 が 2026-10-23 に出た。v1.3 の終わりは未定。v2.0 に移るなら、`/advertiser/info/` の扱いを確かめてから。
-5. **既存のファイルへの足し込み**（1〜3）を、指揮か本人が入れる。
 
 ## X の広告を読む（使うときだけ。本物のアカウントでは未確認）
 
@@ -479,7 +478,7 @@ TikTok API for Business の Marketing API で、広告アカウントの情報�
 - X の開発者のアカウント（console.x.com）を作り、アプリを作り、アプリごとに「Ads API Access Form」で申し込む。【本文】
   https://docs.x.com/x-ads-api/getting-started/step-by-step-guide
 - 申し込みの項目: 会社・会社の X アカウント・市区・都道府県・担当者（名前・役職・メール・電話）・Developer App ID・使う目的。【画面】
-  https://help.x.com/en/forms/xdev/conversion-api-request（docs.x.com/forms/ads-api-access の飛び先。入力はしていない）
+  https://help.x.com/en/forms/xdev/conversion-api-request（docs.x.com/forms/ads-api-access の飛び先）
 - 個人で申し込めるか、会社が要るかは書かれていない。項目は「会社」を前提にしている。【未確認】
 - 有料の開発者のプランが要るか: 開発者のアカウントそのものは従量課金（月額なし）で、クレジットは前払い。
   Ads API を使うのにクレジットの購入が要るかは書かれていない。【未確認】
@@ -538,7 +537,7 @@ TikTok API for Business の Marketing API で、広告アカウントの情報�
 - 成果の指標（conversion_* の JSON）の形。いまは metric の配列を件数として読み、読めなければ 0 にせず注記する。売上（sale_amount）は出していない。
 - active_entities の上限の分類。Read only のアプリの権限・Campaign analyst の役割で GET が通るか。Ads API の費用。
 
-**規約で気をつけること**（Ads API の規約 Exhibit A-1・A-2【本文】。この道具は本人の内部の利用だけで、他社に出す画面は作っていない）
+**規約で気をつけること**（Ads API の規約 Exhibit A-1・A-2【本文】。この道具は使う人の内部の利用を前提にしていて、他社に出す画面は作っていない）
 - 他社向けのサービスで X の数字を見せるときは、目的ごとの X の指標（CPE・CPF など）を必ず並べる、という表示の決まりがある。
   レポートで他媒体と並べて見せるときに、確かめる。
 
@@ -560,9 +559,9 @@ TikTok API for Business の Marketing API で、広告アカウントの情報�
 入れ方（本人が行う）:
 1. Google Cloud のプロジェクト（Google 広告の API と同じでよい）で、**Google Analytics Data API**・**Google Analytics Admin API**・**Google Search Console API** を有効にする。
 2. 「IAM と管理 → サービスアカウント」でサービスアカウントを作る（ロールは付けなくてよい）。「鍵 → 鍵を追加 → JSON」で鍵を落とし、この道具のフォルダの外（例: `~/.config/ochinana-ads/google-read.json`）に置いて `chmod 600` にする。
-   組織のポリシーで鍵を作れない場合がある（その場合は authorized_user の JSON を使う。作り方は未確認なので、相談する）。
+   組織のポリシーで鍵を作れない場合がある（その場合は authorized_user の JSON を使う。作り方は、ここでは確かめていない）。
 3. GA4: 「管理 → プロパティのアクセス管理 → ＋ → ユーザーを追加」で、サービスアカウントのメール（鍵の `client_email`）を **閲覧者** で足す。読むプロパティごとに行う。
-4. Search Console: 「設定 → ユーザーと権限 → ユーザーを追加」で、同じメールを **制限付き** で足す（足せないときは知らせる。公式に手順が書かれているのはオーナーとして足すやり方だけ）。
+4. Search Console: 「設定 → ユーザーと権限 → ユーザーを追加」で、同じメールを **制限付き** で足す（制限付きで足せるかは未確認。公式に手順が書かれているのはオーナーとして足すやり方だけ）。
 5. AI のアプリの設定（環境変数）に `ADS_GA4_CREDENTIALS_FILE=鍵の場所` と `ADS_GSC_CREDENTIALS_FILE=鍵の場所` を足す。
 6. 端末で `uv run ochinana-ads-connect check --media ga4` と `--media gsc` を動かし、読むプロパティ・サイトを選ぶ。出た 1 行（`ADS_ALLOWED_GA4_PROPERTY_IDS=…`・`ADS_ALLOWED_GSC_SITES=…`）を設定に足し、AI のアプリを起動し直す。
 7. AI に「check_connection で確かめて」と頼む。GA4 と Search Console の段が「よい」になれば読める。
