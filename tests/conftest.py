@@ -7,8 +7,10 @@ import pytest
 # 許可リストは作りものの 2 つ（config は読み込むときに環境変数を見るので、先に置く）
 os.environ["ADS_ALLOWED_CUSTOMER_IDS"] = "1112223333,4445556666"  # 手元の本物の設定があっても、テストは作りものを使う
 
-# 知識ベース: ADS_KB_DIR か、同梱の kb/Google広告の基礎
-KB_DIR = os.environ.get("ADS_KB_DIR") or str(Path(__file__).resolve().parent.parent / "kb" / "Google広告の基礎")
+# 知識ベース: ADS_KB_DIR か、道具の既定の場所（公開版は同梱の kb/Google広告の基礎）
+from ochinana_ads import kb as _kb  # noqa: E402  許可リストを置いたあとで読む
+
+KB_DIR = os.environ.get("ADS_KB_DIR") or _kb.DEFAULT_KB_DIR or str(Path(__file__).resolve().parent.parent / "kb" / "Google広告の基礎")
 KB_READY = Path(KB_DIR).is_dir()
 
 

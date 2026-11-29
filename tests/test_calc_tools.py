@@ -407,3 +407,11 @@ def test_実物_道具の根拠の行がいまも知識ベースにある(monkey
     # ValueTrack の一覧は 15 の 5 章から読める
     rules, err = urltool._valuetrack_rules()
     assert err is None and {"lpurl", "keyword", "campaignid", "gclid", "ignore"} <= set(rules)
+
+
+def test_pyprojectの版と道具の版がそろっている():
+    import re as _re
+    from pathlib import Path as _P
+    from ochinana_ads import config as _c
+    text = (_P(__file__).resolve().parent.parent / "pyproject.toml").read_text(encoding="utf-8")
+    assert _re.search(r'^version = "([^"]+)"', text, _re.M).group(1) == _c.VERSION

@@ -292,3 +292,11 @@ def test_端末のcheckは_鍵が無ければ用意を出し_あれば許可リ�
     assert "パフォーマンスを確認" in shown and "ads_management" in shown
     with pytest.raises(connect.ConnectError, match="端末"):
         connect.cmd_check(argparse.Namespace(media="meta"), client=c, ask=lambda _: "1")
+
+
+def test_行が0件でも_通貨はアカウントから読む(env):
+    c, fake = client({f"/act_{A1}/insights": {"data": []}, f"/act_{A1}": {"currency": "JPY"}})
+    out = meta.performance(A1, "2026-11-01", "2026-11-07", client=c)
+    assert "通貨不明" not in out["単位"] and "JPY" in out["単位"]
+    out = meta.daily(A1, "2026-11-01", "2026-11-07", client=c)
+    assert "通貨不明" not in out["単位"]

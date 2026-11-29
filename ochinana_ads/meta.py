@@ -6,7 +6,7 @@
   リストに無い ID は、API を呼ぶ前に断る。ID はコードに書かない。
 - 鍵（アクセストークン）は環境変数 META_ADS_TOKEN_FILE が指すファイルに本人が置く。この部品は呼ぶ直前にだけ読み、
   Authorization: Bearer ヘッダーで送る（URL に付けない）。Graph API の一般の書き方（2026-11-25 公式で確認）。
-  Marketing API の頁はどれも access_token= の例だけなので、最初の本物の呼び出しで通るかを確かめる（未確認）。記録・返り値・例外の文・CSV には出さない。
+  Marketing API の頁はどれも access_token= の例だけだが、2026-11-26 に本物の呼び出しでヘッダーの形が通ることを確かめた。記録・返り値・例外の文・CSV には出さない。
 - ページ送りは、応答の paging.next の URL を使わず（鍵が URL に入りうるため）、cursors.after を付けて自分で呼び直す。
 - 呼び出しの上限のヘッダーを見て、どれかが 80% を超えたら待つ。
 
@@ -409,6 +409,17 @@ def _insights(c: Client, aid: str, start: str, end: str, level: str, daily: bool
     return c.get_all(f"/act_{aid}/insights", params)
 
 
+def _currency(c: Client, aid: str, raw: List[dict]) -> str:
+    """行の account_currency。行が 0 件のときは、広告アカウントの currency を読む（「通貨不明」と出さないため）。"""
+    cur = next((r.get("account_currency") for r in raw if r.get("account_currency")), "")
+    if cur:
+        return cur
+    try:
+        return str(c.get(f"/act_{aid}", {"fields": "currency"}).get("currency") or "")
+    except MetaError:
+        return ""
+
+
 def _check_level(level: str) -> str:
     if level not in LEVELS:
         raise ValueError(f"level は {' / '.join(LEVELS)} のどれか（受け取った値: {level!r}）")
@@ -448,7 +459,7 @@ def performance(account_id: str, start: str, end: str, level: str = "campaign", 
     top_n = convert.clamp_top_n(top_n, 20, 100)
     c = _client(client)
     raw = _insights(c, aid, start, end, level, daily=False)
-    currency = next((r.get("account_currency") for r in raw if r.get("account_currency")), "")
+    currency = _currency(c, aid, raw)
     rows = sorted((_row(r, level) for r in raw), key=lambda r: -(r["消化金額"] or 0))
     out = {**_head(aid, start, end, f"{LEVEL_JA[level]} 1 つごとの期間合計。金額は {currency or '通貨不明'}"),
            "件数": {"行": len(rows), "表示した行": min(top_n, len(rows))},
@@ -473,7 +484,7 @@ def daily(account_id: str, start: str, end: str, level: str = "campaign", client
     _check_level(level)
     c = _client(client)
     raw = _insights(c, aid, start, end, level, daily=True)
-    currency = next((r.get("account_currency") for r in raw if r.get("account_currency")), "")
+    currency = _currency(c, aid, raw)
     rows = sorted((_row(r, level, daily=True) for r in raw), key=lambda r: (r["日付"] or "", -(r["消化金額"] or 0)))
     by_day: Dict[str, List[dict]] = {}
     for r in rows:
@@ -535,7 +546,7 @@ def check(client: Optional[Client] = None) -> dict:
                   **({"件数": f"{len(ids)} 件"} if ids else {"直し方": f"本人が端末で `ochinana-ads-connect check --media meta` を動かし、"
                                                                      f"読む広告アカウントを選んで出た 1 行（{ENV_ALLOWED}=…）を設定に足す"})})
     if f.get("ファイル") != "ある" or not ids:
-        return {"段": steps, "結論": "Meta はまだつないでいない（使わないなら、このままでよい）。用意するもの: "
+        return {"段": steps, "結論": "Meta の用意がまだ（使わないなら、このままでよい）。用意するもの: "
                                    "①Meta のビジネスポートフォリオ ②開発者のアプリ ③システムユーザーのトークン（広告アカウントの割り当ては「パフォーマンスを確認」だけにすると二重の守り。ads_read だけにできるアプリならそうする） "
                                    "④その鍵のファイルと環境変数 ⑤許可リスト。手順は README の「Meta 広告を読む」"}
     acc = list_accounts(client)

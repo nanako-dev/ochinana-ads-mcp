@@ -4,11 +4,12 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-VERSION = "0.18.0"
-UPDATED = "2026-11-25"
+VERSION = "0.19.0"
+UPDATED = "2026-11-30"
 
 # 読んでよい Google 広告のアカウント（許可リスト）。環境変数 ADS_ALLOWED_CUSTOMER_IDS にカンマ区切りで書く
-# （例: 1234567890,2345678901）。空なら、どのアカウントも API を呼ぶ前に断る。増やすのは運用者本人。
+# （例: 1234567890,2345678901。`ochinana-ads-connect check` が 1 行を作る）。空なら、どのアカウントも API を呼ぶ前に断る。
+# ID はコードに書かない（2026-11-30、だれでも使える形にするため。増やすのは運用者本人）。
 ENV_ALLOWED_IDS = "ADS_ALLOWED_CUSTOMER_IDS"
 ALLOWED_CUSTOMER_IDS = tuple(x.strip().replace("-", "") for x in os.environ.get(ENV_ALLOWED_IDS, "").split(",") if x.strip())
 
