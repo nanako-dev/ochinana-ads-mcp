@@ -1,14 +1,16 @@
 # ochinana-ads-mcp
 
-Google 広告の運用を手伝う MCP サーバーです。MCP サーバーは、Claude などの AI から呼ぶ道具の集まりです。
+広告の運用を手伝う MCP サーバーです（Google 広告のほか、Meta・ChatGPT・LINEヤフー・Microsoft の広告、GA4、Search Console を読めます）。MCP サーバーは、Claude などの AI から呼ぶ道具の集まりです。
 
 使う人それぞれが、**自分が運用している広告アカウントを、自分の認証でつないで使います**。自分のコンピューターで動かします。
 
 | 道具と AI がすること | 人がすること |
 |---|---|
-| 実績を読む・点検する・数字をまとめる・レポートの材料を作る・直し方の案を出す | 案を見て決める。入札・予算・広告などを変えるのは、人が管理画面で行う |
+| 実績を読む・点検する・数字をまとめる・レポートの材料を作る・直し方の案を出す・変える案の下書きを作る | 案を見て決める。変えるときは、管理画面で行うか、自分の端末で `ochinana-ads-change` を動かして下書きを実行する |
 
-- **広告アカウントは読むだけです。** 入札・予算・広告を変える呼び出しは、コードのどこにもありません。道具からアカウントを変えることはできません。
+- **AI から呼ぶ道具（MCP のサーバー）は、広告アカウントを読むだけです。** AI ができるのは、変える案の下書きを手元のファイルに書くところまでです。
+  - アカウントを変える呼び出しは、別のパッケージ `ochinana_ads_change` だけが持ちます。MCP のサーバーはそれを読み込みません（テストで確かめています）。
+  - それを使うのは、自分の端末で動かすコマンド `ochinana-ads-change` だけです。既定はオフで（`ADS_ENABLE_CHANGES=1` を付けたときだけ）、確認の語を打ち、上限の中のときだけ動きます。変えられるのは、除外キーワードの追加・一時停止・日予算だけです（入札・入札戦略・公開・再開はできません）。
 - **読むアカウントは、自分で決めた許可リストのものだけです。** 入れてよいのは、自分が運用を任されていて、持ち主が AI の道具で扱うことを認めたアカウントです。リストに無い ID は、API を呼ぶ前に断ります。
 - **鍵（認証の値）は自分の手元のファイルに置きます。** 道具にはファイルの場所だけを教えます。道具も AI も、鍵の中身を読んだり表示したりしません。
 - **計算は道具がします。** AI に暗算させず、根拠の数字と出どころを一緒に返します。
@@ -218,7 +220,12 @@ AI に「**check_connection で確かめて**」と頼みます。次の 3 段�
 2. Google 広告 API
 3. 許可リストの各アカウント
 
-Meta 広告の段（鍵のファイル → 許可リスト → 各広告アカウント）も、あわせて「Meta 広告」に返します。用意していなければ、何が要るかを返すだけです。
+ほかの媒体（Meta 広告・ChatGPT の広告・LINEヤフー広告・Microsoft 広告・GA4・Search Console）も、同じ形の段（鍵のファイル → 許可リスト → 各アカウント）を、媒体の名前の欄に返します。
+
+- 用意していない媒体は「まだつないでいない」と、要るものを返すだけです（使わないなら、そのままでよい）。
+- 各段の「確かめの度合い」に、本物のアカウントで確かめた媒体か（Meta）、公式の仕様と模擬の応答のテストだけで作った媒体か（ChatGPT・LINEヤフー・Microsoft・GA4・Search Console）を出します。
+- 読むアカウントは、媒体ごとに自分の端末で選びます（`uv run ochinana-ads-connect check --media meta` など。`--media` は `meta`・`chatgpt`・`lineyahoo`・`microsoft`・`ga4`・`gsc`）。一覧には勤務先などのアカウントが混じることがあるので、AI に貼らないでください。
+- 媒体ごとの用意の仕方は、下の「Meta 広告を読む」などの節にあります。
 
 「つながった」と出れば終わりです。続けて「list_accounts で読めるアカウントを見せて」と頼むと、名前・通貨・タイムゾーンが出ます。
 
@@ -282,7 +289,8 @@ uv run ochinana-ads-connect check --media meta
 | `lineyahoo_get_performance` | キャンペーン／広告グループ／広告の期間の合計。表示・クリック・CTR・CPC・費用・コンバージョン・CVR・CPA・コンバージョン（全て）・価値（ディスプレイはクリック経由も）と注記 | `account_id`, `start`, `end`, `level`, `top_n` |
 | `lineyahoo_get_daily` | 上を日別に（`DAY`）。1 日ごとの合計を返し、全件は `out/` に CSV | `account_id`, `start`, `end`, `level` |
 
-- LINEヤフー広告 API は、一覧もレポートも **POST の仕様**。そこで `ochinana_ads/connectors/lineyahoo.py` は、決まった 5 つの読み取りの操作（`BaseAccountService/get`・`AccountService/get`・`ReportDefinitionService/add・get・download`）とトークンの発行の URL にだけ POST し、ほかの URL・メソッドは送らずに断る。`ReportDefinitionService/add` はレポートの作成の依頼で、広告の設定は変えない。
+- LINEヤフー広告 API は、一覧もレポートも **POST の仕様**。そこで `ochinana_ads/connectors/lineyahoo.py` は、決まった 6 つの操作（`BaseAccountService/get`・`AccountService/get`・`ReportDefinitionService/add・get・download・remove`）とトークンの発行の URL にだけ POST し、ほかの URL・メソッドは送らずに断る。
+- レポートは、アカウントに**レポートの定義（ジョブ）を作って読み、読み終えたら（失敗しても）そのジョブを消します**（`add` と `remove`。消すのはこの道具が作ったジョブだけで、広告の設定は変えません）。消せなかったときは「注意」に出すので、管理画面のレポートの一覧から手で消してください。
 - 鍵は `ADS_LINEYAHOO_TOKEN_FILE` が指す JSON から呼ぶ直前に読む。1 時間のアクセストークンは毎回作ってメモリにだけ置く。
 - ID は検索とディスプレイで別なので、`search:1234567` か `display:7654321` と書く。
 - 列と注記の根拠は `../媒体仕様メモ/LINEヤフー広告の基礎/65_APIとレポートの取り出し.md`。
@@ -390,7 +398,7 @@ uv run ochinana-ads-connect check --media meta
 AI ができるのは**下書きまで**です。実行は、自分の端末でだけ行います。
 
 1. AI が `propose_change` で下書きを作る。種類は `negative_keywords`（除外キーワードを足す）・`pause_keywords`・`pause_ads`（一時停止）・`budget`（日予算。必ず承認の段）です。入札・入札戦略・公開・再開は、下書きも作りません。下書きは `changes/drafts/` に入ります（API は呼びません）。
-2. 自分の端末で中身と検査の結果を見る（検査だけの呼び出し `validate_only` を送ります。アカウントは変わりません）。
+2. 自分の端末で中身と検査の結果を見る（検査だけの呼び出し `validate_only` を送ります。アカウントは変わりません）。review の記録（中身の照合）を残すので、review のあとに下書きが書き換わると apply は止まります。review から 24 時間を過ぎても止まります。
 
 ```bash
 uv run ochinana-ads-change review C-20261130-090000-ab12
@@ -398,7 +406,7 @@ uv run ochinana-ads-change review C-20261130-090000-ab12
 
 3. よければ実行する。次の 6 つが全部そろったときだけ動きます。
    - `ADS_ENABLE_CHANGES=1` を付けて動かす（AI のアプリの設定には入れない）
-   - 自分の端末から直接動かす（AI や別のプログラムからは断る）
+   - 自分の端末から直接動かす（入力と出力が端末でないと断る。うっかり防ぎで、偽の端末を作るプログラムまでは防げない）
    - 画面に出た確認の語を打つ
    - 上限（`ADS_CHANGE_LIMITS`）の中にある
    - 許可リストのアカウントである
@@ -414,7 +422,9 @@ ADS_ENABLE_CHANGES=1 uv run ochinana-ads-change apply C-20261130-090000-ab12
 ADS_ENABLE_CHANGES=1 uv run ochinana-ads-change undo X-20261130-091500-cd34
 ```
 
-- 上限の既定（`ADS_CHANGE_LIMITS` の JSON で変える）: 1 回 20 件、1 日 50 件。予算の増額は 1 回・1 日とも **0 円**（つまり増やせない）、率は 20% まで。増額を許すかと、その額は自分で決めます。
+- 上限の既定（`ADS_CHANGE_LIMITS` の JSON で変える）: 1 回 20 件、1 日 50 件（取り消しも数える）。予算の増額は 1 回・1 日とも **0 円**（つまり増やせない）、率は 20% まで。減額は 50% まで、下限は 500 円。増額を許すかと、その額は自分で決めます。
+- 予算は、apply の直前にいまの額を読み直し、review のときと違えば止めます。取り消しも、許可リスト・検証中の確認・上限を同じように通します（下げた予算の取り消しは増額として数えます）。
+- 一時停止は、いま有効なものだけを止め、元の状態を記録します。もとから止まっていたものは触らず、取り消しでも触りません。
 - テストでは、本物のアカウントを 1 つも変えていません（にせの部品だけ）。本物で使う前に、まず `review`（検査だけ）で試してください。
 
 ## つまずいたとき
@@ -451,7 +461,7 @@ ADS_ENABLE_CHANGES=1 uv run ochinana-ads-change undo X-20261130-091500-cd34
 | `ADS_MICROSOFT_TOKEN_FILE`・`ADS_ALLOWED_MICROSOFT_ACCOUNT_IDS` | Microsoft 広告の鍵（JSON）の場所と、読んでよいアカウント | その道具が、用意の仕方か断りを返す |
 | `ADS_CHANGES_DIR` | 変える案の下書きと実行の記録の置き場 | このフォルダの `changes/` |
 | `ADS_ENABLE_CHANGES` | `1` のときだけ `ochinana-ads-change apply`・`undo` が動く。**端末で付けるだけ。AI のアプリの設定には入れない** | 実行を断る |
-| `ADS_CHANGE_LIMITS` | 変える操作の上限（JSON。`{"1 回の件数": 20, "1 日の件数": 50, "1 回の予算の増額（円）": 0, "1 日の予算の増額（円）": 0, "予算の増額の率（%）": 20}`） | この既定の値 |
+| `ADS_CHANGE_LIMITS` | 変える操作の上限（JSON。`{"1 回の件数": 20, "1 日の件数": 50, "1 回の予算の増額（円）": 0, "1 日の予算の増額（円）": 0, "予算の増額の率（%）": 20, "予算の減額の率（%）": 50, "予算の下限（円）": 500}`） | この既定の値 |
 | `META_ADS_TOKEN_FILE` | Meta のシステムユーザーのトークンを書いたファイルの場所（例 `~/.config/ochinana-ads/meta-ads-token`） | Meta の道具が、用意の仕方を返す |
 | `ADS_ALLOWED_META_ACCOUNT_IDS` | 読んでよい Meta の広告アカウントの ID（カンマ区切り。`act_` は付けても付けなくてもよい） | Meta の道具が断る |
 | `META_ADS_API_VERSION` | Marketing API の版 | `v27.0` |

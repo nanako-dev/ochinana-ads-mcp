@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import secrets
@@ -27,7 +28,9 @@ from ochinana_ads import drafts, gaql
 
 ENV_ENABLE = "ADS_ENABLE_CHANGES"
 ENV_LIMITS = "ADS_CHANGE_LIMITS"
-DEFAULT_LIMITS = {"1 回の件数": 20, "1 日の件数": 50, "1 回の予算の増額（円）": 0, "1 日の予算の増額（円）": 0, "予算の増額の率（%）": 20}
+DEFAULT_LIMITS = {"1 回の件数": 20, "1 日の件数": 50, "1 回の予算の増額（円）": 0, "1 日の予算の増額（円）": 0, "予算の増額の率（%）": 20,
+                  "予算の減額の率（%）": 50, "予算の下限（円）": 500}
+REVIEW_HOURS = 24
 
 
 class ChangeError(RuntimeError):
@@ -63,6 +66,25 @@ def read_log() -> list:
     return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
 
 
+def digest(d: dict) -> str:
+    """下書きの中身の照合（review したものと apply するものが同じかを見る）。"""
+    body = json.dumps({k: d.get(k) for k in ("id", "アカウント", "種類", "中身")}, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def reviews_path() -> Path:
+    return drafts.changes_dir() / "reviews.jsonl"
+
+
+def last_review(did: str) -> Optional[dict]:
+    p = reviews_path()
+    if not p.exists():
+        return None
+    rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
+    rows = [r for r in rows if r.get("下書き") == did]
+    return rows[-1] if rows else None
+
+
 def _items(d: dict) -> int:
     b = d["中身"]
     return len(b.get("keywords") or b.get("criterion_ids") or b.get("ad_ids") or [1])
@@ -74,7 +96,7 @@ def check_limits(d: dict, today: Optional[date] = None) -> None:
     n = _items(d)
     if n > lim["1 回の件数"]:
         raise ChangeError(f"1 回の件数の上限 {lim['1 回の件数']} を超える（{n} 件）")
-    done_today = [r for r in read_log() if r.get("日時", "").startswith(today.isoformat()) and r.get("操作") == "実行"]
+    done_today = [r for r in read_log() if r.get("日時", "").startswith(today.isoformat()) and r.get("操作") in ("実行", "取り消し")]
     if sum(_items(r["下書き"]) for r in done_today) + n > lim["1 日の件数"]:
         raise ChangeError(f"1 日の件数の上限 {lim['1 日の件数']} を超える")
     if d["種類"] == "budget":
@@ -83,6 +105,10 @@ def check_limits(d: dict, today: Optional[date] = None) -> None:
         if not old:
             raise ChangeError("いまの予算の額が分からない（review で読んでから apply する）")
         up = new - old
+        if new < lim["予算の下限（円）"]:
+            raise ChangeError(f"予算の下限 {lim['予算の下限（円）']} 円より下げない（{new} 円）。下限は {ENV_LIMITS} で本人が決める")
+        if up < 0 and -up * 100 > old * lim["予算の減額の率（%）"]:
+            raise ChangeError(f"予算の減額の率の上限 {lim['予算の減額の率（%）']}% を超える（{old} → {new} 円）")
         if up > 0:
             if up > lim["1 回の予算の増額（円）"]:
                 raise ChangeError(f"1 回の予算の増額の上限 {lim['1 回の予算の増額（円）']} 円を超える（+{up} 円）。上限は {ENV_LIMITS} で本人が決める")
@@ -147,28 +173,36 @@ def show(d: dict) -> None:
                      ensure_ascii=False, indent=1))
 
 
-def cmd_review(args, client=None) -> dict:
+def cmd_review(args, client=None, now: Optional[datetime] = None) -> dict:
+    """中身を見せ、検査だけ（validate_only）を通す。本人の端末で動かしたときだけ、review の記録（中身の照合）を残す。"""
     from . import google_ops
 
+    _require_human(args, need_enable=False)
     d = load_draft(args.id)
+    if d.get("状態") != "下書き":
+        raise ChangeError(f"この下書きは「{d.get('状態')}」なので、review しない")
     gaql.normalize_customer_id(d["アカウント"])
     client = client or _client()
     _frozen_names(client, d)
-    if d["種類"] == "budget" and not d["中身"].get("old_amount_yen"):
-        q = (f"SELECT campaign_budget.id, campaign_budget.amount_micros FROM campaign_budget "
-             f"WHERE campaign_budget.id = {int(d['中身']['budget_id'])}")
-        for batch in client.get_service("GoogleAdsService").search_stream(customer_id=d["アカウント"], query=q):
-            for row in batch.results:
-                d["中身"]["old_amount_yen"] = int(row.campaign_budget.amount_micros // 1_000_000)
+    if d["種類"] == "budget":  # いまの額を毎回読み直す
+        d["中身"]["old_amount_yen"] = google_ops.current_budget_yen(client, d)
+        if not d["中身"]["old_amount_yen"]:
+            raise ChangeError("予算の額を読めなかった（budget_id を確かめる）")
         (drafts.changes_dir() / "drafts" / f"{d['id']}.json").write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
     show(d)
-    google_ops.check_only(client, d)
-    print("\n検査（validate_only）は通った。アカウントはまだ変えていない。")
+    info = google_ops.check_only(client, d)
+    if info.get("変更なし"):
+        print(f"\nもとから止まっているなどで、変えない物: {info['変更なし']}")
+    print(f"\n検査（validate_only）は通った（操作 {info['操作の数']} 件）。アカウントはまだ変えていない。")
     try:
         check_limits(d)
         print("上限の中に入っている。")
     except ChangeError as ex:
         print(f"ただし上限で止まる: {ex}")
+    now = now or datetime.now()
+    with reviews_path().open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"下書き": d["id"], "日時": now.isoformat(timespec="seconds"), "照合": digest(d)}, ensure_ascii=False) + "\n")
+    print(f"review の記録を残した。{REVIEW_HOURS} 時間以内に、中身を変えずに apply できる。")
     return d
 
 
@@ -179,13 +213,27 @@ def cmd_apply(args, client=None, ask: Callable[[str], str] = input, now: Optiona
     d = load_draft(args.id)
     if d.get("状態") != "下書き":
         raise ChangeError(f"この下書きは「{d.get('状態')}」なので、もう実行できない")
+    rv = last_review(d["id"])
+    if rv is None:
+        raise ChangeError("まだ review していない。先に端末で review して、中身と検査の結果を見る")
+    if rv.get("照合") != digest(d):
+        raise ChangeError("review のあとに下書きの中身が変わっている。もう一度 review する")
+    try:
+        age = (now or datetime.now()) - datetime.fromisoformat(rv["日時"])
+    except ValueError:
+        raise ChangeError("review の記録が読めない。もう一度 review する") from None
+    if age.total_seconds() > REVIEW_HOURS * 3600:
+        raise ChangeError(f"review から {REVIEW_HOURS} 時間を過ぎた。もう一度 review する")
     gaql.normalize_customer_id(d["アカウント"])
     client = client or _client()
     _frozen_names(client, d)
     check_limits(d, (now or datetime.now()).date())
     show(d)
     _confirm(ask, f"上の下書き（{d['種類の名前']}）を、アカウント {d['アカウント']} に実行します。")
-    result = google_ops.apply(client, d)
+    try:
+        result = google_ops.apply(client, d)
+    except google_ops.StateChanged as ex:
+        raise ChangeError(str(ex)) from None
     now = now or datetime.now()
     rec = {"id": f"X-{now:%Y%m%d-%H%M%S}-{secrets.token_hex(2)}", "日時": now.isoformat(timespec="seconds"), "操作": "実行",
            "誰が": "運用者（端末で確認の語を打った）", "下書き": d, "実行": result}
@@ -207,9 +255,20 @@ def cmd_undo(args, client=None, ask: Callable[[str], str] = input, now: Optional
         raise ChangeError(f"実行の記録 {args.id} が無い（`log` で確かめる）")
     if any(r.get("操作") == "取り消し" and r.get("取り消した記録") == args.id for r in read_log()):
         raise ChangeError("この実行は、もう取り消してある")
+    d = rec["下書き"]
+    gaql.normalize_customer_id(d["アカウント"])  # 許可リストの外は取り消しもしない
     client = client or _client()
-    _confirm(ask, f"記録 {args.id}（{rec['下書き']['種類の名前']}）を取り消します。")
-    result = google_ops.undo(client, rec)
+    _frozen_names(client, d)  # 検証中のキャンペーンは、取り消しでも触らない
+    if d["種類"] == "budget":  # 取り消しは「いまの額 → 元の額」の予算の変更として、同じ上限を通す
+        back = {**d, "中身": {**d["中身"], "old_amount_yen": d["中身"]["new_amount_yen"], "new_amount_yen": d["中身"]["old_amount_yen"]}}
+        check_limits(back, (now or datetime.now()).date())
+    else:
+        check_limits({**d, "中身": {**d["中身"], "keywords": rec["実行"].get("結果") or [1]}}, (now or datetime.now()).date())
+    _confirm(ask, f"記録 {args.id}（{d['種類の名前']}）を取り消します。")
+    try:
+        result = google_ops.undo(client, rec)
+    except google_ops.StateChanged as ex:
+        raise ChangeError(str(ex)) from None
     now = now or datetime.now()
     out = {"id": f"U-{now:%Y%m%d-%H%M%S}-{secrets.token_hex(2)}", "日時": now.isoformat(timespec="seconds"), "操作": "取り消し",
            "誰が": "運用者（端末で確認の語を打った）", "取り消した記録": args.id, "下書き": rec["下書き"], "実行": result}

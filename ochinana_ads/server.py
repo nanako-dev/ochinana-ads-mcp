@@ -22,7 +22,7 @@ server = MCPServer(
     name="ochinana-ads",
     version=VERSION,
     instructions=(
-        "OCHINANA の広告運用セット。Google 広告の許可したアカウント（環境変数 ADS_ALLOWED_CUSTOMER_IDS）を読むだけで、変更はできない。ID は list_accounts で確かめる。金額は円。Meta 広告は、本人が自分のトークンと許可リストを用意したときだけ、meta_list_accounts・meta_get_performance・meta_get_daily で読める（読むだけ）。Meta の数字の束・外れ・変更の前後・点検は report_numbers_meta・meta_get_anomalies・meta_measure_effect・meta_run_checks。ChatGPT の広告も同じく chatgpt_list_accounts・chatgpt_get_performance・chatgpt_get_daily で読める（読むだけ）。LINEヤフー広告と Microsoft 広告も lineyahoo_*・microsoft_* で読める（読むだけ。本物のアカウントでは未確認）。GA4 と Search Console も同じく、本人が鍵と許可リストを用意したときだけ ga4_list_properties・ga4_landing_pages・gsc_list_sites・gsc_search_analytics で読める（読むだけ）。つながらない・入れたばかりのときは check_connection。\n"
+        "OCHINANA の広告運用セット。Google 広告の許可したアカウント（環境変数 ADS_ALLOWED_CUSTOMER_IDS）を読むだけ。この道具から広告アカウントは変えられない（変える案は propose_change で下書きのファイルに書くまで。実行は本人が端末の ochinana-ads-change で行う）。ID は list_accounts で確かめる。金額は円。Meta 広告は、本人が自分のトークンと許可リストを用意したときだけ、meta_list_accounts・meta_get_performance・meta_get_daily で読める（読むだけ）。Meta の数字の束・外れ・変更の前後・点検は report_numbers_meta・meta_get_anomalies・meta_measure_effect・meta_run_checks。ChatGPT の広告も同じく chatgpt_list_accounts・chatgpt_get_performance・chatgpt_get_daily で読める（読むだけ）。LINEヤフー広告と Microsoft 広告も lineyahoo_*・microsoft_* で読める（読むだけ。本物のアカウントでは未確認）。GA4 と Search Console も同じく、本人が鍵と許可リストを用意したときだけ ga4_list_properties・ga4_landing_pages・gsc_list_sites・gsc_search_analytics で読める（読むだけ）。つながらない・入れたばかりのときは check_connection。\n"
         "1. 広告運用の質問には、答える前に必ず知識ベースを引く。会話の最初の 1 回は kb_overview と kb_read(file='90')"
         "（核となる理解。無ければ kb_read(file='型00')）を読む。\n"
         "2. 問いの型ごとの引き方: できる／できない・上限 → kb_rules。なぜ → kb_read（00 と該当メモ）。"

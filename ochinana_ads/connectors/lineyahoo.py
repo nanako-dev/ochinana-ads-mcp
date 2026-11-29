@@ -6,8 +6,9 @@
 - LINEヤフー広告 API は、一覧（get）もレポートも、すべて POST で呼ぶ仕様（下の出どころ）。base.py の GetClient
   （GET だけ）では読めないので、このファイルの Client が「決まった URL にだけ POST する」形で送る。
   送ってよいのは POST_ROUTES の 5 つの操作（BaseAccountService/get・AccountService/get・
-  ReportDefinitionService/add・get・download）と、トークンの発行（TOKEN_URL）だけ。ほかの URL・メソッドは送らずに断る。
-  ReportDefinitionService/add は「レポートの作成の依頼（ジョブ）」を作る操作で、広告の設定は変えない。
+  ReportDefinitionService/add・get・download・remove）と、トークンの発行（TOKEN_URL）だけ。ほかの URL・メソッドは送らずに断る。
+  ReportDefinitionService/add は「レポートの作成の依頼（ジョブ）」を作る操作で、広告の設定は変えない。読み終えたら（失敗しても）、
+  この呼び出しで作ったジョブだけを remove で消す（アカウントにたまらないように。2026-12-01）。
   作ったジョブを消す remove は呼ばない（書き込みの口を増やさないため）。
 - 鍵は環境変数 ADS_LINEYAHOO_TOKEN_FILE が指す JSON（client_id・client_secret・refresh_token）。中身は呼ぶ直前に
   だけ読む。アクセストークン（1 時間）は、更新トークンから毎回作り、メモリにだけ置く（ファイルに書かない）。
@@ -69,11 +70,12 @@ DEFAULT_API_VERSION = "v20"  # 公式 MCP の版も v20（api_version.py）。v2
 TOKEN_URL = "https://biz-oauth.yahoo.co.jp/oauth/v1/token"
 HOSTS = {"search": "https://ads-search.yahooapis.jp/api", "display": "https://ads-display.yahooapis.jp/api"}
 OPERATIONS = ("BaseAccountService/get", "AccountService/get",
-              "ReportDefinitionService/add", "ReportDefinitionService/get", "ReportDefinitionService/download")
+              "ReportDefinitionService/add", "ReportDefinitionService/get", "ReportDefinitionService/download",
+              "ReportDefinitionService/remove")  # remove は、この道具が add で作ったレポートのジョブを消すだけ（広告の設定は変えない）
 # POST を送ってよい URL の形。これ以外の URL には送らない（トークンの発行は TOKEN_URL と完全に一致するときだけ）
 POST_ROUTES = (
     r"https://ads-(search|display)\.yahooapis\.jp/api/v\d{2}/"
-    r"(BaseAccountService/get|AccountService/get|ReportDefinitionService/(add|get|download))",
+    r"(BaseAccountService/get|AccountService/get|ReportDefinitionService/(add|get|download|remove))",
 )
 
 MEDIA = ("search", "display")
@@ -253,6 +255,7 @@ class Client:
         self._secrets: Tuple[str, ...] = ()
         self.calls = 0
         self.waited = 0.0
+        self.notes: List[str] = []  # 利用者に知らせる注意（レポートのジョブを消せなかったなど）
 
     # --- 守り ---
     def guard(self, method: str, url: str) -> None:
@@ -477,6 +480,25 @@ def fetch_report(c: Client, media: str, account: str, level: str, start: str, en
     job = added.get("reportJobId")
     if not isinstance(job, int):
         raise LineYahooError("レポートのジョブの ID が返らなかった")
+    try:
+        return _wait_and_download(c, media, account, base, job, fields)
+    finally:
+        _remove_job(c, media, account, base, job)
+
+
+def _remove_job(c: Client, media: str, account: str, base, job: int) -> None:
+    """add で作ったレポートのジョブを消す（アカウントにたまらないように）。消せなくても読んだ結果は返す。
+
+    本文の形 {"accountId", "operand": [{"reportJobId"}]} は公式の OpenAPI の定義（design/v20/reportdefinition、2026-12-01 確認）。
+    消すのは、この呼び出しで作った reportJobId だけ。
+    """
+    try:
+        c.call(media, "ReportDefinitionService/remove", {"accountId": int(account), "operand": [{"reportJobId": int(job)}]}, base)
+    except LineYahooError:
+        c.notes.append(f"レポートのジョブ {job} を消せなかった。管理画面のレポートの一覧に残っていたら、手で消す")
+
+
+def _wait_and_download(c: Client, media: str, account: str, base, job: int, fields) -> List[Dict[str, str]]:
     deadline = c.clock() + c.poll_timeout
     while True:
         d = _single_definition(c.call(media, "ReportDefinitionService/get",
@@ -588,6 +610,8 @@ def performance(account_id: str, start: str, end: str, level: str = "campaign", 
         path = (out_dir or _out()) / f"lineyahoo_performance_{media}_{num}_{level}_{start}_{end}.csv"
         out["全件の CSV"] = convert.write_csv(path, rows)
     out["注記"] = _notes(media)
+    if c.notes:
+        out["注意"] = c.notes
     out["呼び出しの上限"] = c.limits()
     return out
 
@@ -616,6 +640,8 @@ def daily(account_id: str, start: str, end: str, level: str = "campaign", client
         path = (out_dir or _out()) / f"lineyahoo_daily_{media}_{num}_{level}_{start}_{end}.csv"
         out["全件の CSV"] = convert.write_csv(path, rows)
     out["注記"] = _notes(media)
+    if c.notes:
+        out["注意"] = c.notes
     out["呼び出しの上限"] = c.limits()
     return out
 

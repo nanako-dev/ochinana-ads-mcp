@@ -87,7 +87,8 @@ SEARCH_CSV = ("Campaign ID,Campaign Name,Impressions,Clicks,Cost,Conversions,Con
 def report_routes(csv_bytes, media="search", statuses=("IN_PROGRESS", "COMPLETED")):
     return {f"{media}:ReportDefinitionService/add": job("WAIT"),
             f"{media}:ReportDefinitionService/get": [job(s) for s in statuses],
-            f"{media}:ReportDefinitionService/download": csv_bytes}
+            f"{media}:ReportDefinitionService/download": csv_bytes,
+            f"{media}:ReportDefinitionService/remove": {"rval": {"values": [{"operationSucceeded": True}]}}}
 
 
 # ---------------- 守り ----------------
@@ -96,7 +97,7 @@ def test_POSTは決まった読み取りの操作とトークンの発行だけ�
     c, fake = client({})
     for bad in ("https://ads-search.yahooapis.jp/api/v20/AccountService/set",
                 "https://ads-search.yahooapis.jp/api/v20/CampaignService/mutate",
-                "https://ads-display.yahooapis.jp/api/v20/ReportDefinitionService/remove",
+                "https://ads-display.yahooapis.jp/api/v20/CampaignService/remove",
                 "https://ads-search.yahooapis.jp/api/v20/ReportDefinitionService/get?x=1",
                 "https://evil.example.com/api/v20/AccountService/get",
                 ly.TOKEN_URL + "?grant_type=refresh_token"):
@@ -115,11 +116,12 @@ def test_POSTは決まった読み取りの操作とトークンの発行だけ�
 
 def test_書き込みの操作の名前がコードに無い():
     src = inspect.getsource(ly)
-    for word in ("/set", "/mutate", "/remove", "/update", "/delete", "CampaignService", "AdGroupService", "BiddingStrategy",
+    for word in ("/set", "/mutate", "/update", "/delete", "CampaignService", "AdGroupService", "BiddingStrategy",
                  "requests.", "anthropic", "openai"):
         assert word not in src, word
+    assert [x for x in re.findall(r"\w+Service/remove", src)] and set(re.findall(r"\w+Service/remove", src)) == {"ReportDefinitionService/remove"}
     assert set(ly.OPERATIONS) == {"BaseAccountService/get", "AccountService/get", "ReportDefinitionService/add",
-                                  "ReportDefinitionService/get", "ReportDefinitionService/download"}
+                                  "ReportDefinitionService/get", "ReportDefinitionService/download", "ReportDefinitionService/remove"}
     assert len(ly.POST_ROUTES) == 1
 
 
@@ -210,7 +212,8 @@ def test_検索の期間の成果は_レポートのジョブを作って待っ�
     calls = fake.api_calls()
     assert [u.rsplit("/", 2)[-2] + "/" + u.rsplit("/", 1)[-1] for _, u, _, _ in calls] == [
         "ReportDefinitionService/add", "ReportDefinitionService/get", "ReportDefinitionService/get",
-        "ReportDefinitionService/download"]
+        "ReportDefinitionService/download", "ReportDefinitionService/remove"]
+    assert json.loads(calls[4][3]) == {"accountId": int(S1), "operand": [{"reportJobId": 55}]}  # 作ったジョブだけを消す
     assert all(u.startswith("https://ads-search.yahooapis.jp/api/v20/") for _, u, _, _ in calls)
     add = json.loads(calls[0][3])
     d = add["operand"][0]
@@ -266,6 +269,15 @@ def test_ジョブが失敗か_時間切れなら止めて直し方を返す(env
     with pytest.raises(ly.LineYahooError, match="60 秒"):
         ly.performance(f"search:{S1}", "2026-11-01", "2026-11-07", client=c)
     assert not any(u.endswith("/download") for _, u, _, _ in fake.api_calls())
+    assert fake.api_calls()[-1][1].endswith("ReportDefinitionService/remove")  # 失敗しても、作ったジョブは消す
+
+
+def test_ジョブを消せなくても_読んだ結果は返し_注意に出す(env):
+    routes = report_routes(SEARCH_CSV)
+    routes["search:ReportDefinitionService/remove"] = {"errors": [{"code": "9999", "message": "x"}], "_status": 500}
+    c, _ = client(routes)
+    out = ly.performance(f"search:{S1}", "2026-11-01", "2026-11-07", client=c)
+    assert out["行"] and "消せなかった" in out["注意"][0]
 
 
 def test_上限の0003は30秒待って1回だけ呼び直す(env):

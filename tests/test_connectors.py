@@ -127,6 +127,8 @@ def test_POSTは_GA4とSearchConsoleの読み取りの問い合わせの決ま�
 def test_LINEヤフーとMicrosoftのPOSTは_決まった読み取りの操作の数だけ():
     from ochinana_ads.connectors import lineyahoo, microsoft
 
-    assert len(lineyahoo.POST_ROUTES) == 1 and len(lineyahoo.OPERATIONS) == 5
-    assert all(not re.search(r"/(set|remove|mutate|update)\b", op, re.I) for op in lineyahoo.OPERATIONS)
+    assert len(lineyahoo.POST_ROUTES) == 1 and len(lineyahoo.OPERATIONS) == 6
+    assert [op for op in lineyahoo.OPERATIONS if op.endswith('/remove')] == ['ReportDefinitionService/remove']  # 消すのはレポートのジョブだけ
+    assert all(not re.search(r"/(set|mutate|update)\b", op, re.I) for op in lineyahoo.OPERATIONS)
+    assert all(op.startswith("ReportDefinitionService/") for op in lineyahoo.OPERATIONS if "remove" in op)
     assert microsoft.POST_ROUTES == (microsoft.ACCOUNTS_URL, microsoft.SUBMIT_URL, microsoft.POLL_URL)

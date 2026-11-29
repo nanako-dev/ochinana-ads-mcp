@@ -321,3 +321,15 @@ def test_端末のdiscoverは_IDと番号を並べる(env):
                              {"Id": int(A2), "Name": "架空 2", "Number": "F222BBBB", "AccountLifeCycleStatus": "Pause"}]}
     rows = ms.discover(client=client({"AccountsInfo/Query": info})[0])
     assert [r["ID"] for r in rows] == [A1, A2] and "F111AAAA" in rows[0]["表示 ID"] and rows[1]["状態"] == "Pause"
+
+
+def test_書き換えは_知らない項目も残し_広い権限も600にし_途中のファイルを残さない(env):
+    p = os.environ[ms.ENV_TOKEN_FILE]
+    base = json.load(open(p))
+    json.dump({**base, "memo": "本人のメモ", "nested": {"a": 1}}, open(p, "w"))
+    os.chmod(p, 0o644)
+    ms.save_refresh_token(NEW_REFRESH)
+    saved = json.load(open(p))
+    assert saved == {**base, "refresh_token": NEW_REFRESH, "memo": "本人のメモ", "nested": {"a": 1}}
+    assert stat.S_IMODE(os.stat(p).st_mode) == 0o600
+    assert sorted(x.name for x in env.iterdir() if x.is_file()) == ["ms_token.json"]

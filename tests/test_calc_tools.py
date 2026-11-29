@@ -415,3 +415,12 @@ def test_pyprojectの版と道具の版がそろっている():
     from ochinana_ads import config as _c
     text = (_P(__file__).resolve().parent.parent / "pyproject.toml").read_text(encoding="utf-8")
     assert _re.search(r'^version = "([^"]+)"', text, _re.M).group(1) == _c.VERSION
+
+
+def test_uvのlockの版も道具の版とそろっている():
+    import re as _re
+    from pathlib import Path as _P
+    from ochinana_ads import config as _c
+    lock = (_P(__file__).resolve().parent.parent / "uv.lock").read_text(encoding="utf-8")
+    m = _re.search(r'name = "ochinana-ads-mcp"\nversion = "([^"]+)"', lock)
+    assert m and m.group(1) == _c.VERSION, "uv lock で作り直す"
