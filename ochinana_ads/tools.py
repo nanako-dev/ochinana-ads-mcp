@@ -11,6 +11,7 @@ from . import convert, gaql
 from .client import SetupError, accessible_customer_ids, credentials_file_status, explain_api_error, load_client, search
 from .config import (
     ALLOWED_CUSTOMER_IDS,
+    EMPTY_ALLOWLIST_MESSAGE,
     DEFAULT_TOP_N,
     MAX_TOP_N,
     PRINCIPLES_PATH,
@@ -105,6 +106,8 @@ def _defaults(cid: str, acct: dict, run: Search) -> dict:
 
 def list_accounts(run: Optional[Search] = None) -> dict:
     run = run or _search
+    if not ALLOWED_CUSTOMER_IDS:
+        raise ValueError(EMPTY_ALLOWLIST_MESSAGE)
     accounts, failed = [], []
     for cid in ALLOWED_CUSTOMER_IDS:
         try:
@@ -130,13 +133,12 @@ def list_accounts(run: Optional[Search] = None) -> dict:
 def check_connection(run: Optional[Search] = None, accessible: Optional[Callable[[], List[str]]] = None,
                      meta_client=None) -> dict:
     """Google の段と、Meta 広告の段をまとめて返す。Meta を用意していなければ、何が要るかを返すだけ（Google の結果は変えない）。"""
-    from . import meta
+    from .connectors import base, load_all
+
+    load_all()  # 媒体ごとの口を読み込むと、登録簿に入る
 
     out = _check_google(run, accessible)
-    try:
-        out["Meta 広告"] = meta.check(meta_client)
-    except (ValueError, meta.MetaError) as ex:
-        out["Meta 広告"] = {"結論": f"Meta の確かめで止まった: {ex}"}
+    out.update(base.check_all({"meta": meta_client}))  # 登録した媒体（Meta ほか）の段を、同じ形で足す
     return out
 
 
@@ -178,9 +180,9 @@ def _check_google(run: Optional[Search] = None, accessible: Optional[Callable[[]
         return out
     if not ALLOWED_CUSTOMER_IDS:
         steps.append({"段": "3. 許可リスト", "結果": "直す",
-                      "理由": "環境変数 ADS_ALLOWED_CUSTOMER_IDS が空。本人が端末で connect check を動かし、読むアカウントを選んで出た 1 行を設定に足す"})
+                      "理由": EMPTY_ALLOWLIST_MESSAGE})
         out["段"] = steps
-        out["結論"] = "API にはつながる。読むアカウントがまだ決まっていない。"
+        out["結論"] = "API にはつながる。読むアカウントがまだ決まっていない。" + EMPTY_ALLOWLIST_MESSAGE
         return out
     rows = []
     for cid in ALLOWED_CUSTOMER_IDS:
@@ -1808,3 +1810,83 @@ def report_sheet_check(bundle_id: str, values) -> dict:
     all_rows = _sheet.merge_rows(base, data.get("推移の行"), b["条件"])
     return {"対象アカウント": b.get("対象アカウント", "—"), "期間": b.get("期間", "—"),
             "単位": "表の 1 ます ごと", **_sheet.check(b, values, details, all_rows)}
+
+
+# ---------------- 段 4・5（2026-11-30）: 決める（今やること）と、朝の定例 ----------------
+
+from . import decide  # noqa: E402
+
+
+def next_actions(customer_id: str, start: str, end: str, include_lp: bool = False,
+                 run: Optional[Search] = None) -> dict:
+    """点検・外れ・判断の記録から、今やること（最大 3 つ）と今はやらないことを返す。読むだけ。"""
+    from .config import FROZEN_CAMPAIGNS
+    from . import decisions as _decisions
+
+    cid = gaql.normalize_customer_id(customer_id)
+    gaql.validate_period(start, end)
+    checks_out = run_checks(cid, start, end, include_lp=include_lp, run=run)
+    anomalies_out = get_anomalies(cid, end=end, run=run)
+    decisions_out = _decisions.list_decisions(cid, limit=100)
+    out = {"対象アカウント": checks_out["対象アカウント"], "期間": checks_out["期間"],
+           "単位": "提案 1 件ごと（最大 3 件）。金額は円",
+           **decide.next_actions(checks_out, anomalies_out, decisions_out, frozen=FROZEN_CAMPAIGNS,
+                                 today=_date.fromisoformat(end) + _timedelta(days=1))}
+    out["材料"] = {"点検のまとめ": checks_out.get("まとめ"), "外れのまとめ": anomalies_out.get("まとめ"),
+                 "判断の記録": decisions_out["件数"]["全体"], "点検の全部の結果": checks_out.get("全部の結果の保存先")}
+    return out
+
+
+def morning_routine(end: str = "", days: int = 28, include_lp: bool = False, run: Optional[Search] = None,
+                    now: Optional[_datetime] = None) -> dict:
+    """朝の定例（読むだけ）。許可リストの各アカウントで、外れ → 点検 → 今やること を回し、out/morning/ に記録を残す。
+
+    変える操作はしない。AI を API で呼ばない（Claude Code の定期実行から、この道具を呼ぶだけ）。
+    """
+    now = now or _datetime.now()
+    end = end or (now.date() - _timedelta(days=1)).isoformat()
+    gaql.validate_period(end, end)
+    days = max(7, min(int(days), 90))
+    start = (_date.fromisoformat(end) - _timedelta(days=days - 1)).isoformat()
+    if not ALLOWED_CUSTOMER_IDS:
+        raise ValueError(EMPTY_ALLOWLIST_MESSAGE)
+    accounts = []
+    for cid in ALLOWED_CUSTOMER_IDS:
+        try:
+            na = next_actions(cid, start, end, include_lp=include_lp, run=run)
+            accounts.append({"アカウント": na["対象アカウント"], "今やること": na["今やること"],
+                             "今はやらないこと": len(na["今はやらないこと"]), "外れのまとめ": na["材料"]["外れのまとめ"],
+                             "点検のまとめ": na["材料"]["点検のまとめ"]})
+        except (SetupError,):
+            raise
+        except Exception as ex:  # 1 つが読めなくても、ほかのアカウントは続ける
+            reason = explain_api_error(ex) if getattr(ex, "failure", None) is not None else f"{type(ex).__name__}: {str(ex)[:200]}"
+            accounts.append({"アカウント": cid, "読めなかった理由": reason})
+    folder = out_dir() / "morning"
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = now.strftime("%Y%m%d_%H%M%S")
+    record = {"日時": now.isoformat(timespec="seconds"), "見た日": end, "点検の期間": f"{start}〜{end}", "アカウント": accounts}
+    jpath = folder / f"morning_{stamp}.json"
+    jpath.write_text(_json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+    lines = [f"# 朝の定例 {end}（{now:%Y-%m-%d %H:%M} に作成。読むだけ）", "", f"- 点検の期間: {start}〜{end}", ""]
+    for a in accounts:
+        lines.append(f"## {a['アカウント']}")
+        if "読めなかった理由" in a:
+            lines += ["", f"- 読めなかった: {a['読めなかった理由']}", ""]
+            continue
+        todo = a["今やること"]
+        if isinstance(todo, str):
+            lines += ["", f"- 今やること: {todo}"]
+        else:
+            lines.append("")
+            for i, t in enumerate(todo, 1):
+                lines.append(f"{i}. 〔{t.get('段')}〕{t.get('対象', '')}: {t.get('なぜ', '')}")
+        lines += [f"- 今はやらないこと: {a['今はやらないこと']} 件（理由は next_actions で見る）", ""]
+    lines.append(f"出すものは全部「{decide.OPINION}」。")
+    mpath = folder / f"morning_{stamp}.md"
+    mpath.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return {"対象アカウント": f"許可リストの {len(ALLOWED_CUSTOMER_IDS)} 件", "期間": f"見た日 {end}・点検は {start}〜{end}",
+            "単位": "アカウントごと", "アカウント": accounts, "記録": {"文": str(mpath), "データ": str(jpath)},
+            "誰の意見": decide.OPINION,
+            "定期実行の仕方": ("Claude Code の定期実行（scheduled tasks）に「毎朝 8 時に ochinana-ads の morning_routine を呼び、"
+                         "今やることを短くまとめて知らせる。変える操作はしない」と登録する。登録は運用者が行う")}

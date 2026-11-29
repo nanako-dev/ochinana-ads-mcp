@@ -63,12 +63,10 @@ def ins(**kw):
 
 def test_呼ぶのはGETだけで_書き込みの呼び方がコードに無い():
     src = inspect.getsource(meta)
-    code = "\n".join(ln for ln in src.splitlines() if not ln.strip().startswith(("#", '"', "-")))
-    assert 'method="GET"' in src
-    assert not re.search(r'method\s*=\s*"(POST|DELETE|PUT|PATCH)"', src)
-    assert "urlopen(" in src and src.count("urlopen(") == 1  # 外へ出る口は _http_get の 1 つだけ
+    assert "urlopen(" not in src  # 外へ出る口は共通の口（connectors/base.py）の http_get だけ
+    assert meta._http_get is meta.http_get
     assert not [n for n, _ in inspect.getmembers(meta.Client, inspect.isfunction) if n.lower().startswith(("post", "delete", "put"))]
-    assert "/insights" in code  # 読む先は insights と広告アカウント
+    assert "/insights" in src
 
 
 def test_許可リストに無いIDは_APIを呼ぶ前に断る(env):

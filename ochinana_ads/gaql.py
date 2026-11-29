@@ -8,7 +8,7 @@ import re
 from datetime import date
 from typing import Dict, Tuple
 
-from .config import ALLOWED_CUSTOMER_IDS
+from .config import ALLOWED_CUSTOMER_IDS, EMPTY_ALLOWLIST_MESSAGE
 
 METRICS = (
     "metrics.impressions, metrics.clicks, metrics.cost_micros, "
@@ -32,6 +32,8 @@ def normalize_customer_id(customer_id: str) -> str:
     cid = re.sub(r"[\s\-]", "", str(customer_id))
     if not re.fullmatch(r"\d{10}", cid):
         raise ValueError(f"アカウント ID は 10 桁の数字で指定する（受け取った値: {customer_id!r}）")
+    if not ALLOWED_CUSTOMER_IDS:
+        raise ValueError(EMPTY_ALLOWLIST_MESSAGE)
     if cid not in ALLOWED_CUSTOMER_IDS:
         raise ValueError(
             f"アカウント {cid} は許可リストに無いので読まない。"

@@ -11,21 +11,24 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from . import abcd, calc, curvefit, decisions, feed, kata, kb, mediaplan, meta, quiz, simulate, specs, stats, tools, urltool, video
+from . import abcd, calc, curvefit, decisions, drafts, feed, kata, kb, mediaplan, meta, quiz, simulate, specs, stats, tools, urltool, video
 from .client import SetupError, explain_api_error, explain_auth_error
+from . import meta_reports
+from .connectors import chatgpt, ga4, gsc, lineyahoo, microsoft
+from .connectors.base import ConnectorError
 from .config import DEFAULT_TOP_N, VERSION
 
 server = MCPServer(
     name="ochinana-ads",
     version=VERSION,
     instructions=(
-        "OCHINANA の広告運用セット。Google 広告の許可したアカウント（環境変数 ADS_ALLOWED_CUSTOMER_IDS）を読むだけで、変更はできない。ID は list_accounts で確かめる。金額は円。Meta 広告は、本人が自分のトークンと許可リストを用意したときだけ、meta_list_accounts・meta_get_performance・meta_get_daily で読める（読むだけ）。つながらない・入れたばかりのときは check_connection。\n"
+        "OCHINANA の広告運用セット。Google 広告の許可したアカウント（環境変数 ADS_ALLOWED_CUSTOMER_IDS）を読むだけで、変更はできない。ID は list_accounts で確かめる。金額は円。Meta 広告は、本人が自分のトークンと許可リストを用意したときだけ、meta_list_accounts・meta_get_performance・meta_get_daily で読める（読むだけ）。Meta の数字の束・外れ・変更の前後・点検は report_numbers_meta・meta_get_anomalies・meta_measure_effect・meta_run_checks。ChatGPT の広告も同じく chatgpt_list_accounts・chatgpt_get_performance・chatgpt_get_daily で読める（読むだけ）。LINEヤフー広告と Microsoft 広告も lineyahoo_*・microsoft_* で読める（読むだけ。本物のアカウントでは未確認）。GA4 と Search Console も同じく、本人が鍵と許可リストを用意したときだけ ga4_list_properties・ga4_landing_pages・gsc_list_sites・gsc_search_analytics で読める（読むだけ）。つながらない・入れたばかりのときは check_connection。\n"
         "1. 広告運用の質問には、答える前に必ず知識ベースを引く。会話の最初の 1 回は kb_overview と kb_read(file='90')"
         "（核となる理解。無ければ kb_read(file='型00')）を読む。\n"
         "2. 問いの型ごとの引き方: できる／できない・上限 → kb_rules。なぜ → kb_read（00 と該当メモ）。"
         "指標が動いた → kb_logic_tree。次に何をするか → kb_kata（kind='状態' で決定木の問いに答えて状態を決め、"
         "state='状N' でその状態の規則を引く）。やり方の助言 → kb_tips（仮説と断る）。主張の真偽 → kb_check_claim。"
-        "用語 → kb_glossary。語で広く → kb_search。Meta・LINEヤフー・ChatGPT の広告 → kb_* に media（meta／lineyahoo／chatgpt）を付ける（その媒体に無い種類のメモは、無いと返る）（LINEヤフー・ChatGPT は API でつながっていない。数字は管理画面の CSV から report_numbers_csv。Meta は meta_* の道具か CSV）。計算 → 小さな道具（ad_text_check・url_builder・unit_economics・"
+        "用語 → kb_glossary。語で広く → kb_search。Meta・LINEヤフー・ChatGPT の広告 → kb_* に media（meta／lineyahoo／chatgpt）を付ける（その媒体に無い種類のメモは、無いと返る）（Meta・ChatGPT・LINEヤフー・Microsoft は meta_*・chatgpt_*・lineyahoo_*・microsoft_* の道具か、管理画面の CSV から report_numbers_csv）。計算 → 小さな道具（ad_text_check・url_builder・unit_economics・"
         "budget_pace・cpa_roas_simulate・media_plan_simulate・fit_response_curve・image_spec_check・significance・data_needed・compare_variants・list_compare・feed_check）で、暗算しない。"
         "アカウントの診断 → run_checks。誰がいつ何を変えたか → get_change_history。変更の前後 → measure_effect（前後の差まで。因果と言わない）。"
         "いつもの水準から外れたもの → get_anomalies。"
@@ -58,7 +61,7 @@ def _guard(fn):
     def wrapper(*args, **kwargs):
         try:
             return fn(*args, **kwargs)
-        except (ValueError, SetupError, meta.MetaError) as ex:
+        except (ValueError, SetupError, ConnectorError) as ex:  # MetaError・GA4Error などは ConnectorError の子
             raise ToolError(str(ex)) from None
         except Exception as ex:
             if getattr(ex, "failure", None) is not None:  # Google 広告 API が返したエラー
@@ -213,6 +216,278 @@ def get_generated_text(customer_id: str, start: str, end: str, top_n: int = DEFA
     start / end: YYYY-MM-DD。金額は円。
     """
     return tools.get_generated_text(customer_id, start, end, top_n)
+
+
+@server.tool(title="Meta 広告からレポートの数字の束を作る", annotations=READ_ONLY)
+@_guard
+def report_numbers_meta(account_id: str, start: str, end: str, compare: str = "previous", compare_start: str = "",
+                        compare_end: str = "", level: str = "campaign", campaign_id: str = "", result_kind: str = "",
+                        target_cpa_yen: float = 0, target_roas: float = 0, lag_days: int = 7, max_rows: int = 20,
+                        include_daily: bool = True) -> dict:
+    """Meta 広告の Insights（日別。読むだけ）から、report_numbers・report_numbers_csv と同じ数字の束を作る。
+
+    数え方: クリック数はリンククリック（クリック(すべて) ではない）、コンバージョンは Meta の「結果」。
+    結果は目的と設定ごとに数える物が違うので、種類が 2 つ以上あれば束を作らずに種類の一覧を返す。
+    result_kind（例: actions:offsite_conversion.fb_pixel_purchase）で 1 つ選ぶと、その種類の対象だけで作る
+    （ほかの種類の対象は費用ごと外し、外した対象と費用を「CV に当てた結果」に出す）。campaign_id で 1 本に絞ってもよい。
+    コンバージョン値は入らない（ROAS は出ない）。金額は円のアカウントだけ。
+    account_id: meta_list_accounts の ID。start / end: YYYY-MM-DD（広告アカウントのタイムゾーン。終了日は昨日まで）。
+    compare: previous / week / yoy、または compare_start / compare_end。level: campaign / adset。
+    lag_days: 直近の暫定の日数（既定 7。Insights は計上から 28 日動く）。
+    文章を書いたら report_number_check(text, 束ID) で突き合わせる。表は「表」をそのまま使う。
+    """
+    return meta_reports.report_numbers_meta(account_id, start, end, compare, compare_start, compare_end, level,
+                                            campaign_id, result_kind, target_cpa_yen, target_roas, lag_days,
+                                            max_rows, include_daily)
+
+
+@server.tool(title="Meta 広告のいつもの水準から外れたものを探す", annotations=READ_ONLY)
+@_guard
+def meta_get_anomalies(account_id: str, end: str = "", lookback_days: int = 28, level: str = "campaign",
+                       conv_lag_days: int = 2) -> dict:
+    """Meta 広告の見た日（既定は昨日）の数字を、前の lookback_days 日（既定 28）の水準と比べ、外れを所見として返す。
+    計算は get_anomalies と同じ（ポアソン分布と 2 つの率の検定）。
+
+    見るもの: 配信の停止（表示 0）、表示・リンククリックの下振れ、リンクの CTR の下振れ、結果の 0 件の連続と急な 2 倍。
+    成果（結果）は計上日が mixed で直近が少なく出るので、見た日の conv_lag_days 日前（既定 2、2 以上）で見る。
+    予算に対する費用は、予算を Insights で読めないので見ない。結果の種類が混ざる対象は成果を判定しない。
+    止めた・終了日を過ぎたキャンペーンは対象外（effective_status を GET で読む）。
+    所見には 重さ（大・中・小）、根拠の数字、Meta の知識ベース（36 §3-1）の「確かめること」が付き、どれも「AI の提案（未承認）」。
+    level: campaign / account。
+    """
+    return meta_reports.meta_get_anomalies(account_id, end, lookback_days, level, conv_lag_days)
+
+
+@server.tool(title="Meta 広告の変更の前後を比べる", annotations=READ_ONLY)
+@_guard
+def meta_measure_effect(account_id: str, change_date: str, days_before: int = 14, days_after: int = 14,
+                        level: str = "campaign", campaign_id: str = "", lag_days: int = 7, skip_days: int = 0) -> dict:
+    """Meta 広告の変更日の前と後の実績（表示・リンククリック・費用・結果・リンクの CTR・CPC(リンク)・結果の単価）を並べ、
+    差が偶然の範囲を超えるかを返す。計算は measure_effect と同じ。因果は判定しない（「前後の差」まで）。
+
+    change_date: 変更した日（YYYY-MM-DD）。その日は比べに入れない。days_before / days_after: 既定 14（7 の倍数で曜日がそろう）。
+    level: campaign / adset / account。campaign_id で 1 本に絞れる。結果の種類が混ざる合計は、結果を判定しない。
+    lag_days: 直近から結果の比べに入れない日数（既定 7。35 J08 の「直近 7 日は暫定」）。
+    skip_days: 変更直後に外す日数（大幅な編集なら情報収集期間を外す）。
+    Meta の変更の履歴はこの道具では読めない。ほかの変更は管理画面の［アクティビティ履歴］で確かめる。
+    """
+    return meta_reports.meta_measure_effect(account_id, change_date, days_before, days_after, level, campaign_id,
+                                            lag_days, skip_days)
+
+
+@server.tool(title="Meta 広告の点検を実行する", annotations=READ_ONLY)
+@_guard
+def meta_run_checks(account_id: str, start: str, end: str, target_cpa_yen: float = 0) -> dict:
+    """Meta 広告に小さな点検 5 個（MC01〜MC05）を実行し、所見の一覧を返す。Insights の GET（広告セット・広告の期間合計）だけで判定する。
+
+    MC01 消化があるのに結果が 0（同じ最適化の単価の 3 倍。target_cpa_yen を渡すとその 3 倍）、MC02 週 50 件に届かない広告セット（公式の数字）、
+    MC03 リンクの CTR の低い広告（同じ目的のほかの広告の半分未満）、MC04 頻度の高い広告セット（14 日以内の期間で 3 回以上）、
+    MC05 結果の種類が混ざったキャンペーン。しきい値は「点検の一覧」に出どころつきで並べ、公式の数字でないものはそう書く。
+    所見には 重さ（大・中・小）と監査の重大度（35 §2-6）、根拠の数字、直し方の案、知識ベースの出どころ（ファイルと節、rules の id）が付き、
+    どれも「AI の提案（未承認）」。[配信] 列のステータス・予算・アトリビューションの設定は読まないので、管理画面で確かめることを案に書く。
+    start / end: YYYY-MM-DD（終了日は昨日まで。週 50 件の点検は 7 日以上、頻度の点検は 14 日以内の期間で判定する）。
+    """
+    return meta_reports.meta_run_checks(account_id, start, end, target_cpa_yen)
+
+
+@server.tool(title="ChatGPT の広告のアカウントの一覧", annotations=READ_ONLY)
+@_guard
+def chatgpt_list_accounts() -> dict:
+    """ChatGPT の広告の許可リスト（環境変数 ADS_ALLOWED_CHATGPT_ACCOUNT_IDS）の広告アカウントの ID・名前・通貨・タイムゾーン・状態・審査を返す。
+
+    読むだけ（GET /v1/ad_account だけ）。鍵は本人が Ads Manager で作った Advertiser API キーを、環境変数 ADS_CHATGPT_KEY_FILE が
+    指すファイルから読む。キー 1 本は広告アカウント 1 つに効くので、キーと別のアカウントは「読めない理由」に出る。
+    ほかの chatgpt_* の道具に渡す account_id（adacct_…）はここで確かめる。
+    """
+    return chatgpt.list_accounts()
+
+
+@server.tool(title="ChatGPT の広告の期間の成果", annotations=READ_ONLY)
+@_guard
+def chatgpt_get_performance(account_id: str, start: str, end: str, level: str = "campaign", top_n: int = DEFAULT_TOP_N,
+                            click_window_days: int = 30, view_through_days: int = 1,
+                            time_basis: str = "ad_event_time") -> dict:
+    """ChatGPT の広告の成果を、キャンペーン／広告グループ／広告（level = campaign / ad_group / ad）の単位で、期間の合計にして返す。
+
+    列: 表示・クリック・CTR（%）・CPC・CPM・費用・成果・成果の単価・クリック後 CVR（%）・売上（購入）・ROAS（購入）。
+    費用の多い順に top_n 行。多いときは全件を out/ に CSV。金額は広告アカウントの通貨の単位そのまま（円以外は注記）。
+    成果は既定でクリック 30 日＋ビュー 1 日（公式の既定・管理画面と同じ）。Google と並べるときは view_through_days=0。
+    窓と基準は毎回明示して送る。表示・クリック・費用は窓で変わらない。
+    start / end: YYYY-MM-DD（広告アカウントの時間帯の日付。両端を含む。365 日まで）。
+    """
+    return chatgpt.performance(account_id, start, end, level, top_n, click_window_days, view_through_days, time_basis)
+
+
+@server.tool(title="ChatGPT の広告の日別の成果", annotations=READ_ONLY)
+@_guard
+def chatgpt_get_daily(account_id: str, start: str, end: str, level: str = "campaign",
+                      click_window_days: int = 30, view_through_days: int = 1,
+                      time_basis: str = "ad_event_time") -> dict:
+    """ChatGPT の広告の成果を日別に読む（time_granularity=daily）。返すのは 1 日ごとの合計で、
+    日 × キャンペーン／広告グループ／広告の全件は out/ に CSV。列と注記は chatgpt_get_performance と同じ。
+    費用は確定まで遅れ、成果は少なくとも 1 日おく。当日の成果は暫定。start / end: YYYY-MM-DD。
+    """
+    return chatgpt.daily(account_id, start, end, level, click_window_days, view_through_days, time_basis)
+
+
+@server.tool(title="LINEヤフー広告のアカウントの一覧", annotations=READ_ONLY)
+@_guard
+def lineyahoo_list_accounts() -> dict:
+    """LINEヤフー広告の許可リスト（環境変数 ADS_ALLOWED_LINEYAHOO_ACCOUNT_IDS）の広告アカウントの ID・媒体・名前・状態を返す。
+
+    読むだけ。LINEヤフー広告 API は読み取りも POST の仕様なので、決まった読み取りの操作の URL にだけ POST する。
+    ID は「search:数字」（検索広告）か「display:数字」（ディスプレイ広告）。ほかの lineyahoo_* に渡す account_id はここで確かめる。
+    """
+    return lineyahoo.list_accounts()
+
+
+@server.tool(title="LINEヤフー広告の期間の成果", annotations=READ_ONLY)
+@_guard
+def lineyahoo_get_performance(account_id: str, start: str, end: str, level: str = "campaign", top_n: int = DEFAULT_TOP_N) -> dict:
+    """LINEヤフー広告の成果を、キャンペーン／広告グループ／広告（level = campaign / adgroup / ad）の単位で、期間の合計にして返す。
+
+    列: 表示・クリック・CTR・CPC・費用・コンバージョン・CVR・CPA・コンバージョン（全て）・コンバージョンの価値
+    （ディスプレイはコンバージョン（クリック経由）も）。費用の多い順に top_n 行。多いときは全件を out/ に CSV。金額は円。
+    コンバージョンには媒体の推定が合算される。注記（推定・計上日・まだ動く数字）も返す。
+    account_id: lineyahoo_list_accounts の ID（search:… か display:…）。start / end: YYYY-MM-DD（日本時間）。
+    """
+    return lineyahoo.performance(account_id, start, end, level, top_n)
+
+
+@server.tool(title="LINEヤフー広告の日別の成果", annotations=READ_ONLY)
+@_guard
+def lineyahoo_get_daily(account_id: str, start: str, end: str, level: str = "campaign") -> dict:
+    """LINEヤフー広告の成果を日別に読む（DAY の項目）。返すのは 1 日ごとの合計で、日 × キャンペーン／広告グループ／広告の全件は
+    out/ に CSV。列と注記は lineyahoo_get_performance と同じ。当日分は暫定。start / end: YYYY-MM-DD。
+    """
+    return lineyahoo.daily(account_id, start, end, level)
+
+
+@server.tool(title="Microsoft 広告のアカウントの一覧", annotations=READ_ONLY)
+@_guard
+def microsoft_list_accounts() -> dict:
+    """Microsoft 広告の許可リスト（環境変数 ADS_ALLOWED_MICROSOFT_ACCOUNT_IDS）のアカウントの ID・名前・アカウント番号・状態を返す。
+
+    読むだけ。Bing Ads API の REST は読み取りも POST の仕様なので、決まった読み取りの操作の URL にだけ POST する。
+    ID は数字のアカウント ID（管理画面の URL の aid=…）。英数字の「アカウント番号」ではない。
+    """
+    return microsoft.list_accounts()
+
+
+@server.tool(title="Microsoft 広告の期間の成果", annotations=READ_ONLY)
+@_guard
+def microsoft_get_performance(account_id: str, start: str, end: str, level: str = "campaign", top_n: int = DEFAULT_TOP_N) -> dict:
+    """Microsoft 広告の成果を、キャンペーン／広告グループ／広告（level = campaign / adgroup / ad）の単位で、期間の合計にして返す。
+
+    列: 表示・クリック・CTR・CPC・費用・コンバージョン（ConversionsQualified）・CVR・CPA・コンバージョン（全て）・収益・収益（全て）・通貨。
+    費用の多い順に top_n 行。多いときは全件を out/ に CSV。金額はアカウントの通貨のまま（円以外は注記）。
+    レポートの依頼 → 終わるのを待つ（最大 2 分）→ 落とす、の順で、少し時間がかかる。start / end: YYYY-MM-DD（日本時間で指定）。
+    """
+    return microsoft.performance(account_id, start, end, level, top_n)
+
+
+@server.tool(title="Microsoft 広告の日別の成果", annotations=READ_ONLY)
+@_guard
+def microsoft_get_daily(account_id: str, start: str, end: str, level: str = "campaign") -> dict:
+    """Microsoft 広告の成果を日別に読む（Aggregation=Daily）。返すのは 1 日ごとの合計で、全件は out/ に CSV。
+    列と注記は microsoft_get_performance と同じ。直近の日は処理中で数字が動く。start / end: YYYY-MM-DD。
+    """
+    return microsoft.daily(account_id, start, end, level)
+
+
+@server.tool(title="GA4 のプロパティの一覧", annotations=READ_ONLY)
+@_guard
+def ga4_list_properties() -> dict:
+    """GA4 の許可リスト（環境変数 ADS_ALLOWED_GA4_PROPERTY_IDS）のプロパティの ID・名前・時間帯・通貨・種類を返す。
+    つながらない・入れたばかりのときは check_connection。
+    """
+    return ga4.list_properties()
+
+
+@server.tool(title="GA4 のランディングページの成果", annotations=READ_ONLY)
+@_guard
+def ga4_landing_pages(property_id: str, start: str, end: str, top_n: int = DEFAULT_TOP_N, by_source: bool = True,
+                      with_query: bool = False, page_contains: str = "", source_contains: str = "") -> dict:
+    """GA4 の LP の成果を、ランディングページ × 参照元/メディア（by_source=False ならページだけ）の期間合計で返す。
+
+    列: セッション・エンゲージのあったセッション・エンゲージ率・直帰率・キーイベント・キーイベント/セッション・収益・
+    ユーザー・新規ユーザー・平均セッション時間。率は件数から計算する。合計は GA4 の合計（TOTAL）。
+    セッションの多い順に top_n 行。多いときは全件を out/ に CSV。
+    with_query=True でクエリ文字列つきのページ。page_contains・source_contains で「含む」の絞り込み（大文字小文字は区別しない）。
+    しきい値・(other) の行・サンプリングが当たったら「注意」に出す。直近 2〜3 日はまだ動く（注記）。
+    start / end: YYYY-MM-DD（プロパティの時間帯の日付）。
+    """
+    return ga4.landing_pages(property_id, start, end, top_n, by_source, with_query, page_contains, source_contains)
+
+
+@server.tool(title="Search Console のサイトの一覧", annotations=READ_ONLY)
+@_guard
+def gsc_list_sites() -> dict:
+    """Search Console の許可リスト（環境変数 ADS_ALLOWED_GSC_SITES）のサイトと、この鍵の権限を返す。
+    許可リストに無いサイトは返さない。
+    """
+    return gsc.list_sites()
+
+
+@server.tool(title="Search Console の検索の流入", annotations=READ_ONLY)
+@_guard
+def gsc_search_analytics(site: str, start: str, end: str, dimensions: list[str] = ["query"], top_n: int = DEFAULT_TOP_N,
+                         search_type: str = "web", data_state: str = "final", page_contains: str = "",
+                         query_contains: str = "") -> dict:
+    """Search Console の自然検索の クリック・表示・CTR・掲載順位 を、dimensions（query / page / date / device / country /
+    searchAppearance。組み合わせ可）ごとの期間合計で返す。
+
+    site: sc-domain:example.com か https://example.com/。クリックの多い順に top_n 行、全件は out/ に CSV。
+    「全体の合計」（匿名化されたクエリを含む）と「行の合計」（行に出たものだけ）を並べる。掲載順位は足さない。
+    search_type: web（既定）/ image / video / news / discover / googleNews。
+    data_state: final（確定だけ・既定）か all（新しいデータも。途中の日は「注意」に出る）。
+    データは通常 2〜3 日遅れ。start / end: YYYY-MM-DD（太平洋時間の日付）。
+    """
+    return gsc.search_analytics(site, start, end, tuple(dimensions), top_n, search_type, data_state, page_contains, query_contains)
+
+
+@server.tool(title="今やることを決める", annotations=READ_ONLY)
+@_guard
+def next_actions(customer_id: str, start: str, end: str, include_lp: bool = False) -> dict:
+    """点検（run_checks）・外れ（get_anomalies）・判断の記録（list_decisions）から、今やること（最大 3 つ）と
+    今はやらないこと（理由つき）を返す。読むだけで、変える操作はしない。
+
+    並べ方: 外れ（大・中）→ 点検の所見を運用の型の段の順（計測 → 成果の定義 → 絞る → 素材 → 構成 → 入札・予算 → 広げる）。
+    検証中のキャンペーン・前の判断から 14 日以内・上流の所見がある入札と予算は、今はやらないことに回す。
+    出すものは全部「道具の提案（未承認）」。決めたら log_decision で残す。start / end: YYYY-MM-DD。
+    """
+    return tools.next_actions(customer_id, start, end, include_lp)
+
+
+@server.tool(title="朝の定例", annotations=READ_ONLY)
+@_guard
+def morning_routine(end: str = "", days: int = 28) -> dict:
+    """朝の定例（読むだけ）。許可リストの各アカウントで 外れ → 点検 → 今やること を回し、out/morning/ に記録を残す。
+
+    end: 見る日（既定は昨日）。days: 点検の期間の日数（既定 28）。変える操作はしない。
+    Claude Code の定期実行から毎朝呼ぶ形を想定（登録は運用者が行う）。
+    """
+    return tools.morning_routine(end, days)
+
+
+@server.tool(title="変える案の下書きを作る", annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False))
+@_guard
+def propose_change(customer_id: str, kind: str, params: dict, reason: str) -> dict:
+    """広告アカウントを変える案の「下書き」を 1 件、手元のファイルに作る。API は呼ばず、アカウントは変わらない。
+
+    kind: negative_keywords（除外キーワードを足す）/ pause_keywords（キーワードを一時停止）/ pause_ads（広告を一時停止）/
+    budget（日予算を変える。必ず承認の段）。params の中身は kind ごと（例: {"campaign_id": "123", "keywords": ["無料"], "match_type": "EXACT"}）。
+    入札・入札戦略・公開・再開は下書きも作らない。検証中のキャンペーンは断る。
+    実行は、本人が端末で `ochinana-ads-change review` → `apply`（確認の語を打つ）で行う。AI は承認も実行もできない（原則 2）。
+    """
+    return drafts.propose(customer_id, kind, params, reason)
+
+
+@server.tool(title="変える案の下書きの一覧", annotations=READ_ONLY)
+@_guard
+def list_change_drafts(limit: int = 20) -> dict:
+    """作った下書きと、その状態（下書き／実行済み）、実行の記録の件数を返す。読むだけ。"""
+    return drafts.list_drafts(limit)
 
 
 @server.tool(title="点検を実行する", annotations=READ_ONLY)

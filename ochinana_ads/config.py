@@ -4,13 +4,15 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-VERSION = "0.19.0"
+VERSION = "0.21.0"
 UPDATED = "2026-11-30"
 
 # 読んでよい Google 広告のアカウント（許可リスト）。環境変数 ADS_ALLOWED_CUSTOMER_IDS にカンマ区切りで書く
 # （例: 1234567890,2345678901。`ochinana-ads-connect check` が 1 行を作る）。空なら、どのアカウントも API を呼ぶ前に断る。
 # ID はコードに書かない（2026-11-30、だれでも使える形にするため。増やすのは運用者本人）。
 ENV_ALLOWED_IDS = "ADS_ALLOWED_CUSTOMER_IDS"
+EMPTY_ALLOWLIST_MESSAGE = ("許可リストが空です。本人が端末で `ochinana-ads-connect check` を動かして読むアカウントを選"
+                           "ぶか、AI のアプリの設定の環境変数 ADS_ALLOWED_CUSTOMER_IDS に ID（カンマ区切り、10 桁）を入れて、起動し直してください")
 ALLOWED_CUSTOMER_IDS = tuple(x.strip().replace("-", "") for x in os.environ.get(ENV_ALLOWED_IDS, "").split(",") if x.strip())
 
 # 検証中で変えないキャンペーン（名前 → (最終日, 理由)）。レポートの「次にやること」で、変える案を「様子を見る」に回す。

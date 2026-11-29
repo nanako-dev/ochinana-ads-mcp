@@ -18,3 +18,4 @@ log/
 *.json
 !package.json
 !kb/**/*.json
+changes/

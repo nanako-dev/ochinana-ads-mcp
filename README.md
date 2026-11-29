@@ -23,25 +23,31 @@ Google の公式の道具ではありません。知識ベースの中身を図�
 |---|---|---|---|
 | Google 広告 | **API で読む**（読むだけ） | API の数字から作る | あり（いちばん厚い。運用の型・ロジックツリー・Tips・用語集つき） |
 | Meta 広告 | 自分のトークンで読む（道具は読むだけ。`meta_list_accounts`・`meta_get_performance`・`meta_get_daily`）。用意しなければ使わなくてよい | 管理画面から書き出した CSV から作る | あり（`media="meta"`。ロジックツリーつき） |
-| LINEヤフー広告 | API ではつながっていない | 管理画面から書き出した CSV から作る | あり（`media="lineyahoo"`） |
-| ChatGPT の広告 | API ではつながっていない | 同上 | あり（`media="chatgpt"`） |
+| LINEヤフー広告 | 自分のアプリとトークンで読む（道具は読むだけ。`lineyahoo_*`。本物のアカウントでは未確認） | 管理画面から書き出した CSV から作る | あり（`media="lineyahoo"`） |
+| Microsoft 広告 | 自分の開発者トークンと OAuth で読む（道具は読むだけ。`microsoft_*`。本物のアカウントでは未確認） | 管理画面から書き出した CSV から作る | 無い |
+| ChatGPT の広告 | 自分の API キーで読む（道具は読むだけ。`chatgpt_*`。本物のアカウントでは未確認） | 管理画面から書き出した CSV から作る | あり（`media="chatgpt"`） |
 
 - CSV の列の名前は、各媒体の公式の列の説明に合わせています。実物の書き出しのファイルでは、まだ全部は試していません。
 - Google 広告の金額は**円のアカウント向け**です。円以外のアカウントは、実績を読む道具が断ります。Meta 広告の道具は、アカウントの通貨のまま返し、円以外なら注記します。
 
-### 道具（56 個）
+### 道具（77 個）
 
 | まとまり | 道具 |
 |---|---|
 | つなぐ・確かめる | `check_connection`（認証ファイル → API → 許可リストの各アカウントの順に確かめ、つまずいた所と直し方を返す）、`list_accounts` |
 | 読む（Google 広告） | `get_performance`・`get_search_terms`・`get_keywords`・`get_ads_and_assets`・`get_generated_text`・`get_change_history` |
-| 読む（Meta 広告。使うときだけ） | `meta_list_accounts`（許可リストの広告アカウント）・`meta_get_performance`（キャンペーン／広告セット／広告の期間の合計）・`meta_get_daily`（日別。全件は CSV） |
+| 読む（Meta 広告。使うときだけ） | `meta_list_accounts`（許可リストの広告アカウント）・`meta_get_performance`（キャンペーン／広告セット／広告の期間の合計）・`meta_get_daily`（日別。全件は CSV）・`report_numbers_meta`・`meta_get_anomalies`・`meta_measure_effect`・`meta_run_checks` |
+| 読む（ChatGPT の広告。使うときだけ） | `chatgpt_list_accounts`・`chatgpt_get_performance`・`chatgpt_get_daily` |
+| 読む（LINEヤフー・Microsoft 広告。使うときだけ。本物では未確認） | `lineyahoo_list_accounts`・`lineyahoo_get_performance`・`lineyahoo_get_daily`・`microsoft_list_accounts`・`microsoft_get_performance`・`microsoft_get_daily` |
+| 読む（GA4・Search Console。使うときだけ） | `ga4_list_properties`・`ga4_landing_pages`（LP × 参照元の成果）・`gsc_list_sites`・`gsc_search_analytics`（検索の流入） |
 | 点検する | `run_checks`（入札と成果の設定・広告の有効性・表示オプション・キーワードと広告文のずれ・重複・検索語句・地域・LP の速度・広告ランクと予算で失った表示）、`audit_landing_page` |
 | 変化を見る | `measure_effect`（変更の前後の差を偶然の範囲と並べる。因果は判定しない）、`get_anomalies`（いつもの水準からの外れ） |
 | 見込む | `forecast_volume`（キーワードプランナー。利用権限が Basic 以上のときだけ）・`forecast_vs_actual` |
 | レポート | `report_numbers`（数字の束）、`report_numbers_csv`（媒体の CSV から同じ束を作る。API は呼ばない）、`report_number_check`（文章の数字を束と突き合わせる）、`report_weekly_self`（週次の材料と骨組み）、`report_to_html`、`report_sheet_plan`・`report_sheet_check`（スプレッドシートに書く中身と照らし。シートへは書かない） |
 | 計算する（外へ送らない） | `ad_text_check`・`url_builder`・`unit_economics`・`cpa_roas_simulate`・`media_plan_simulate`・`fit_response_curve`・`budget_pace`・`image_spec_check`・`significance`・`data_needed`・`compare_variants`・`list_compare`・`feed_check`・`video_spec_check`・`video_storyboard_check` |
 | 判断の記録 | `log_decision`・`list_decisions`（手元のファイルにだけ書く） |
+| 決める・朝の定例 | `next_actions`（今やること最大 3 つと今はやらないこと）・`morning_routine`（外れ → 点検 → 今やることを全アカウントで回して記録） |
+| 変える（下書きまで） | `propose_change`（変える案の下書きを作る。API は呼ばない）・`list_change_drafts`。実行は本人の端末の `ochinana-ads-change` |
 | 運用の原則 | `get_principles`（`principles.md` を読む） |
 | 知識ベース | `kb_overview`・`kb_search`・`kb_read`・`kb_rules`・`kb_check_claim`・`kb_quiz`・`kb_logic_tree`・`kb_kata`・`kb_tips`・`kb_glossary`（`media` で媒体を選ぶ。その媒体にまだ無い種類のメモは、無いと返す）、`kb_video_guide`（Google 広告の動画） |
 | 知見カード | `get_new_intel`・`search_cards`・`match_card_to_account`（カードは同梱していない。`ADS_INTEL_DIR` で指す） |
@@ -250,6 +256,167 @@ uv run ochinana-ads-connect check --media meta
 - 呼び出しの上限のヘッダーが 80% を超えたら、少し待ってから続けます。
 - 本物の広告アカウントで、鍵を `Authorization: Bearer` のヘッダーで送る形が通ることを確かめました（2026-11-26）。配信のあるアカウントでの「結果」の中の形は、まだ確かめていません。
 
+- Meta の数字は、Google と同じ仕組みにも流せます: `report_numbers_meta`（レポートの数字の束。`report_number_check` で突き合わせる）・`meta_get_anomalies`（いつもの水準からの外れ。成果は計上日が mixed なので 2 日前で見る）・`meta_measure_effect`（変更の前後。因果は判定しない）・`meta_run_checks`（Meta 用の小さな点検 5 個。しきい値の出どころと、公式の数字でないものは目安と書く）。
+- 束の「コンバージョン」は Meta の「結果」です。結果の種類が 2 つ以上あるときは束を作らず、`result_kind` で 1 つ選ぶよう返します。コンバージョン値は入らないので、ROAS は出ません。
+
+## ChatGPT の広告を読む（使うときだけ）
+
+| 道具 | 中身 | 引数 |
+|---|---|---|
+| `chatgpt_list_accounts` | ChatGPT の広告の許可リスト（環境変数 `ADS_ALLOWED_CHATGPT_ACCOUNT_IDS`、`adacct_…`）の広告アカウントの ID・名前・通貨・タイムゾーン・状態・審査 | なし |
+| `chatgpt_get_performance` | キャンペーン／広告グループ／広告の期間の合計。表示・クリック・CTR・CPC・CPM・費用・成果・成果の単価・クリック後 CVR・売上（購入）・ROAS（購入）と注記 | `account_id`, `start`, `end`, `level`, `top_n`, `click_window_days`, `view_through_days`, `time_basis` |
+| `chatgpt_get_daily` | 上を日別に（`time_granularity=daily`）。1 日ごとの合計を返し、全件は `out/` に CSV | `account_id`, `start`, `end`, `level`, `click_window_days`, `view_through_days`, `time_basis` |
+
+- 呼ぶのは GET だけで、呼べる道は `GET /v1/ad_account`・`GET /v1/ad_accounts`・`GET /v1/ad_account/insights` の 3 つに絞っている（`ochinana_ads/connectors/chatgpt.py`）。ChatGPT の広告の API キーには「読むだけ」の種類が無いので、読むだけは道具のコードで守る。
+- 鍵は、本人が Ads Manager の「設定 > 一般 > API キー」で作った Advertiser API キー。1 行だけ書いたファイルをこのフォルダの外（例 `~/.config/ochinana-ads/chatgpt-ads.key`）に置いて `chmod 600` にし、場所を `ADS_CHATGPT_KEY_FILE` に入れる。道具は呼ぶ直前に読み、`Authorization: Bearer` で送る。コンバージョン API キーとは別物。
+- キー 1 本は広告アカウント 1 つに効く。道具は読む前に、キーの広告アカウントが指定の ID と同じかを確かめ、違えば読まない。
+- 許可リストの広告アカウントを選ぶのは、本人が端末で `uv run ochinana-ads-connect check --media chatgpt` を動かして行う。`check_connection` にも ChatGPT の広告の段が付く。
+- 成果は既定でクリック 30 日＋ビュー 1 日（公式の既定）。Google の「コンバージョン」と並べるときは `view_through_days=0` で取る。
+- 列と注記の根拠は `../媒体仕様メモ/ChatGPT広告の基礎/65_APIとレポートの取り出し.md` と公式（learn.chatgpt.com/ads/api-overview・learn.chatgpt.com/ads/reporting・developers.openai.com/ads/openapi.json 版 2.3.0）。まだ本物の広告アカウントでは試していない（模擬の応答のテストだけ）。
+
+## LINEヤフー広告を読む（使うときだけ。本物のアカウントでは未確認）
+
+| 道具 | 中身 | 引数 |
+|---|---|---|
+| `lineyahoo_list_accounts` | 許可リスト（`ADS_ALLOWED_LINEYAHOO_ACCOUNT_IDS`）の広告アカウントの ID・媒体（検索／ディスプレイ）・名前・状態 | なし |
+| `lineyahoo_get_performance` | キャンペーン／広告グループ／広告の期間の合計。表示・クリック・CTR・CPC・費用・コンバージョン・CVR・CPA・コンバージョン（全て）・価値（ディスプレイはクリック経由も）と注記 | `account_id`, `start`, `end`, `level`, `top_n` |
+| `lineyahoo_get_daily` | 上を日別に（`DAY`）。1 日ごとの合計を返し、全件は `out/` に CSV | `account_id`, `start`, `end`, `level` |
+
+- LINEヤフー広告 API は、一覧もレポートも **POST の仕様**。そこで `ochinana_ads/connectors/lineyahoo.py` は、決まった 5 つの読み取りの操作（`BaseAccountService/get`・`AccountService/get`・`ReportDefinitionService/add・get・download`）とトークンの発行の URL にだけ POST し、ほかの URL・メソッドは送らずに断る。`ReportDefinitionService/add` はレポートの作成の依頼で、広告の設定は変えない。
+- 鍵は `ADS_LINEYAHOO_TOKEN_FILE` が指す JSON から呼ぶ直前に読む。1 時間のアクセストークンは毎回作ってメモリにだけ置く。
+- ID は検索とディスプレイで別なので、`search:1234567` か `display:7654321` と書く。
+- 列と注記の根拠は `../媒体仕様メモ/LINEヤフー広告の基礎/65_APIとレポートの取り出し.md`。
+
+鍵・アプリの作成・申し込みは本人が行う。AI は作らない、貼らない、読まない。
+
+1. LINEヤフー広告の申し込みが済んでいることを確かめる。
+2. ルート MCC の管理権限を持つビジネス ID で、広告管理ツールのベースアカウントにルート MCC を選び、右上の「ツール」→「LINEヤフー広告 API お申し込み」→ 案内どおり入力 → 利用約款を読んで同意する（無料。企業単位で 1 つ）。「登録完了のお知らせ」のメールを待つ。
+3. API 管理ツール（https://connect-business.yahoo.co.jp/cooperation/ ）の「登録アプリケーション」→「登録」で、名前・説明・リダイレクト URI（手元だけなら `oob`）を入れ、クライアント ID とシークレットを得る。6 か月使わないとアプリが消えることがある。
+4. **読むだけにするため、広告アカウントの「参照権限」だけを持つビジネス ID を用意する**（スコープは `yahooads` の 1 つだけで、読み取り専用のスコープは無い。権限で絞るのが二重の守り）。
+5. そのビジネス ID でブラウザから `https://biz-oauth.yahoo.co.jp/oauth/v1/authorize?response_type=code&client_id=…&redirect_uri=oob&scope=yahooads&state=…` を開いて認可し、出た認可コード（10 分で切れる）を、手元の端末で `https://biz-oauth.yahoo.co.jp/oauth/v1/token` に **POST**（本文に grant_type=authorization_code・client_id・client_secret・redirect_uri・code）して、更新トークンを得る。更新トークンは期限なし。
+6. 次の形の JSON を、この道具のフォルダの外に置き、`chmod 600` にする。
+
+   ```json
+   {"client_id": "…", "client_secret": "…", "refresh_token": "…"}
+   ```
+
+7. AI のアプリの設定（環境変数）に `ADS_LINEYAHOO_TOKEN_FILE=そのファイルの場所` を足す。
+8. 端末で `uv run ochinana-ads-connect check --media lineyahoo` を動かし、読む広告アカウントを選ぶ。出た 1 行（`ADS_ALLOWED_LINEYAHOO_ACCOUNT_IDS=search:…,display:…`）を設定に足す。
+9. 一覧に「ベースアカウント …」と出たアカウントは、その数字を `ADS_LINEYAHOO_SEARCH_BASE_ACCOUNT_ID`（検索）か `ADS_LINEYAHOO_DISPLAY_BASE_ACCOUNT_ID`（ディスプレイ）にも足す（`x-z-base-account-id` に入る。無ければ広告アカウントの ID をそのまま使う）。
+10. AI のアプリを起動し直し、「check_connection で確かめて」と頼む。
+11. 止めたいときは、API 管理ツールの承認済みアプリから解除するか、`https://biz-oauth.yahoo.co.jp/oauth/v1/revoke` にトークンを送る。
+
+- API の版は既定で v20。v21（12/9 の予定）に上げるときは `ADS_LINEYAHOO_API_VERSION=v21`（項目の変わり目を確かめてから）。
+
+## Microsoft 広告を読む（使うときだけ。本物のアカウントでは未確認）
+
+| 道具 | 中身 | 引数 |
+|---|---|---|
+| `microsoft_list_accounts` | 許可リスト（`ADS_ALLOWED_MICROSOFT_ACCOUNT_IDS`）のアカウントの ID・名前・アカウント番号・状態 | なし |
+| `microsoft_get_performance` | キャンペーン／広告グループ／広告の期間の合計。表示・クリック・CTR・CPC・費用・コンバージョン・CVR・CPA・コンバージョン（全て）・収益と注記 | `account_id`, `start`, `end`, `level`, `top_n` |
+| `microsoft_get_daily` | 上を日別に（`Aggregation=Daily`）。1 日ごとの合計を返し、全件は `out/` に CSV | `account_id`, `start`, `end`, `level` |
+
+- Bing Ads API の REST も、読み取りの操作が **POST の仕様**。`ochinana_ads/connectors/microsoft.py` は、`AccountsInfo/Query`（GetAccountsInfo）・`GenerateReport/Submit`・`GenerateReport/Poll` とトークンの発行の URL にだけ POST する。レポートのファイルは、Poll が返す 5 分だけ使える URL から、鍵を付けずに GET で落とす。
+- コンバージョンは `ConversionsQualified`（古い `Conversions` 列は 2022 に廃止で 0 が返る）。
+
+1. Microsoft 広告の **Super Admin** で、開発者の設定（https://ads.microsoft.com/cc/Settings/DevSettings ）から開発者トークンを申請する（ユニバーサルのトークン 1 つでよい）。
+2. Microsoft Entra（Azure）の「アプリの登録」でアプリを登録する。対応するアカウントの種類は「任意の組織のディレクトリと個人の Microsoft アカウント」。手元で使うだけならネイティブ（公開クライアント）で、リダイレクト URI は `https://login.microsoftonline.com/common/oauth2/nativeclient`。
+3. **読むだけにするため、同意に使うユーザーを Microsoft 広告で「閲覧者（Viewer）」の役割にする**（公式の表では Viewer は「読み取りだけ。全サービスの読み取りの操作が使える」。スコープは `msads.manage` の 1 つだけで、読み取り専用のスコープは無い）。
+4. そのユーザーでブラウザから `https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=…&scope=openid%20profile%20https://ads.microsoft.com/msads.manage%20offline_access&response_type=code&redirect_uri=…&state=…&prompt=login` を開いて同意し、出た code を、手元の端末で `https://login.microsoftonline.com/common/oauth2/v2.0/token` に POST して更新トークンを得る。
+5. 管理画面の「キャンペーン」の URL の `cid=…`（顧客 ID）と `aid=…`（アカウント ID）を控える。英数字の「アカウント番号」は使わない。
+6. 次の形の JSON を、この道具のフォルダの外に置き、`chmod 600` にする（Web アプリとして登録したときだけ `client_secret` も入れる）。
+
+   ```json
+   {"client_id": "…", "refresh_token": "…", "developer_token": "…", "customer_id": "…"}
+   ```
+
+7. AI のアプリの設定に `ADS_MICROSOFT_TOKEN_FILE=そのファイルの場所` を足す。
+8. 端末で `uv run ochinana-ads-connect check --media microsoft` を動かし、読むアカウントを選ぶ。出た 1 行（`ADS_ALLOWED_MICROSOFT_ACCOUNT_IDS=…`）を設定に足す。
+9. AI のアプリを起動し直し、「check_connection で確かめて」と頼む。
+
+- Microsoft は、トークンを作るときに新しい更新トークンを返すことがあり、公式は「古いものを捨てて置き換える」と書く。道具は、そのときだけ同じファイルの `refresh_token` を書き換える（ほかの項目はそのまま、権限は 600）。公開クライアントの更新トークンは 90 日などで切れる。パスワードを変えると切れることもある（そのときは 4 からやり直す）。
+- ネイティブのアプリの更新トークンは、取った端末でしか更新できないと公式は書く。トークンは道具を動かす同じ Mac で取る。
+
+## GA4・Search Console を読む（使うときだけ）
+
+| 道具 | 中身 | 引数 |
+|---|---|---|
+| `ga4_list_properties` | GA4 の許可リスト（`ADS_ALLOWED_GA4_PROPERTY_IDS`）のプロパティの ID・名前・時間帯・通貨 | なし |
+| `ga4_landing_pages` | ランディングページ × 参照元/メディア の セッション・エンゲージのあったセッション・エンゲージ率・直帰率・キーイベント・キーイベント/セッション・収益・ユーザー・新規ユーザー・平均セッション時間。全件は `out/` に CSV | `property_id`, `start`, `end`, `top_n`, `by_source`, `with_query`, `page_contains`, `source_contains` |
+| `gsc_list_sites` | Search Console の許可リスト（`ADS_ALLOWED_GSC_SITES`）のサイトと権限 | なし |
+| `gsc_search_analytics` | クエリ・ページ・日付などごとの クリック・表示・CTR・掲載順位。全体の合計（匿名化を含む）と行の合計。全件は `out/` に CSV | `site`, `start`, `end`, `dimensions`, `top_n`, `search_type`, `data_state`, `page_contains`, `query_contains` |
+
+守り:
+- 鍵は JSON のファイル（サービスアカウントか authorized_user）。場所を `ADS_GA4_CREDENTIALS_FILE`・`ADS_GSC_CREDENTIALS_FILE` に入れる（同じファイルでよい）。中身は呼ぶ直前にだけ読み、返り値・エラーの文・CSV には出さない。
+- 要求するスコープは `analytics.readonly`・`webmasters.readonly` だけ。
+- **POST について**: GA4 の runReport と Search Console の searchAnalytics.query は、Google の仕様で POST（読み取りの問い合わせ）。この道具が POST を送るのはこの 2 つの決まった URL だけで、ほかの POST・PUT・PATCH・DELETE は送らない（`connectors/google_read.py` とテストで確かめる）。readonly のスコープなので、API の側でも書き込めない。
+- 許可リストに無いプロパティ・サイトは、API を呼ぶ前に断る。
+
+入れ方（本人が行う）:
+1. Google Cloud のプロジェクト（Google 広告の API と同じでよい）で、**Google Analytics Data API**・**Google Analytics Admin API**・**Google Search Console API** を有効にする。
+2. 「IAM と管理 → サービスアカウント」でサービスアカウントを作る（ロールは付けなくてよい）。「鍵 → 鍵を追加 → JSON」で鍵を落とし、この道具のフォルダの外（例: `~/.config/ochinana-ads/google-read.json`）に置いて `chmod 600` にする。
+   組織のポリシーで鍵を作れない場合がある（その場合は authorized_user の JSON を使う。作り方は未確認なので、相談する）。
+3. GA4: 「管理 → プロパティのアクセス管理 → ＋ → ユーザーを追加」で、サービスアカウントのメール（鍵の `client_email`）を **閲覧者** で足す。読むプロパティごとに行う。
+4. Search Console: 「設定 → ユーザーと権限 → ユーザーを追加」で、同じメールを **制限付き** で足す（足せないときは知らせる。公式に手順が書かれているのはオーナーとして足すやり方だけ）。
+5. AI のアプリの設定（環境変数）に `ADS_GA4_CREDENTIALS_FILE=鍵の場所` と `ADS_GSC_CREDENTIALS_FILE=鍵の場所` を足す。
+6. 端末で `uv run ochinana-ads-connect check --media ga4` と `--media gsc` を動かし、読むプロパティ・サイトを選ぶ。出た 1 行（`ADS_ALLOWED_GA4_PROPERTY_IDS=…`・`ADS_ALLOWED_GSC_SITES=…`）を設定に足し、AI のアプリを起動し直す。
+7. AI に「check_connection で確かめて」と頼む。GA4 と Search Console の段が「よい」になれば読める。
+
+注記（公式で確かめたもの。出どころはコードの冒頭）:
+- GA4 のデータは処理に 24〜48 時間かかることがあり、遅れて届くデータは最大 7 日。上限は標準のプロパティで 1 日 200,000 トークン・1 時間 40,000 トークン（ふつうの問い合わせは 10 トークン以下）。
+- Search Console のデータは通常 2〜3 日遅れ。匿名化されたクエリは行に出ない（全体の合計には入る）。API で取り出せる行は 1 日・サイト・検索の種類ごとに 50,000 行まで。
+- まだ本物のプロパティ・サイトでは試していない（模擬の応答のテストだけ）。
+
+## 決める・朝の定例・変える
+
+### 今やることを決める（`next_actions`）
+
+点検（`run_checks`）・外れ（`get_anomalies`）・判断の記録（`list_decisions`）から、**今やること（最大 3 つ）**と**今はやらないこと（理由つき）**を返します。読むだけです。
+
+- 並べ方: 外れ（大・中）→ 点検の所見を運用の型の段の順（計測 → 成果の定義 → 絞る → 素材 → 構成 → 入札・予算 → 広げる）→ 同じ段は重い順。
+- 今はやらないことに回すもの: 検証中のキャンペーン（`ADS_FROZEN_CAMPAIGNS`）、前の判断から 14 日以内のもの（評価の期間）、上流の段に所見があるときの入札と予算（品質が先）。
+- 出すものは全部「道具の提案（未承認）」です。決めたら `log_decision` で残すと、次から評価の期間に入ります。
+
+### 朝の定例（`morning_routine`）
+
+許可リストの各アカウントで、外れ → 点検 → 今やること を回し、`out/morning/` に文（Markdown）とデータ（JSON）を残します。読むだけで、変える操作はしません。AI を従量課金の API で呼びません。
+
+毎朝回すには、Claude Code の定期実行に、たとえば次の頼み方を登録します（登録は自分で行います）。
+
+> 毎朝 8 時に ochinana-ads の morning_routine を呼び、アカウントごとの「今やること」を短くまとめて知らせて。変える操作はしない。
+
+### 変える（下書き → 検査 → 承認して実行 → 取り消し）
+
+AI ができるのは**下書きまで**です。実行は、自分の端末でだけ行います。
+
+1. AI が `propose_change` で下書きを作る。種類は `negative_keywords`（除外キーワードを足す）・`pause_keywords`・`pause_ads`（一時停止）・`budget`（日予算。必ず承認の段）です。入札・入札戦略・公開・再開は、下書きも作りません。下書きは `changes/drafts/` に入ります（API は呼びません）。
+2. 自分の端末で中身と検査の結果を見る（検査だけの呼び出し `validate_only` を送ります。アカウントは変わりません）。
+
+```bash
+uv run ochinana-ads-change review C-20261130-090000-ab12
+```
+
+3. よければ実行する。次の 6 つが全部そろったときだけ動きます。
+   - `ADS_ENABLE_CHANGES=1` を付けて動かす（AI のアプリの設定には入れない）
+   - 自分の端末から直接動かす（AI や別のプログラムからは断る）
+   - 画面に出た確認の語を打つ
+   - 上限（`ADS_CHANGE_LIMITS`）の中にある
+   - 許可リストのアカウントである
+   - 触るキャンペーンを API で読み、検証中のキャンペーンでない（読めなければ止める）
+
+```bash
+ADS_ENABLE_CHANGES=1 uv run ochinana-ads-change apply C-20261130-090000-ab12
+```
+
+4. 送る前に必ず検査を通し、実行したら `changes/log.jsonl` に、いつ・何を・取り消しの材料を残します。取り消しは `undo` で行います。
+
+```bash
+ADS_ENABLE_CHANGES=1 uv run ochinana-ads-change undo X-20261130-091500-cd34
+```
+
+- 上限の既定（`ADS_CHANGE_LIMITS` の JSON で変える）: 1 回 20 件、1 日 50 件。予算の増額は 1 回・1 日とも **0 円**（つまり増やせない）、率は 20% まで。増額を許すかと、その額は自分で決めます。
+- テストでは、本物のアカウントを 1 つも変えていません（にせの部品だけ）。本物で使う前に、まず `review`（検査だけ）で試してください。
+
 ## つまずいたとき
 
 | 出たこと | わけ | 直し方 |
@@ -277,6 +444,14 @@ uv run ochinana-ads-connect check --media meta
 | `GOOGLE_ADS_CONFIGURATION_FILE_PATH` | 認証ファイルの場所 | Google 広告を読む道具が断る |
 | `ADS_ALLOWED_CUSTOMER_IDS` | 読んでよいアカウントの ID（カンマ区切り、10 桁） | どのアカウントも断る |
 | `ADS_FROZEN_CAMPAIGNS` | 検証中で変えないキャンペーン（JSON: `{"名前": ["最終日", "理由"]}`）。レポートの「次にやること」で、変える案を「様子を見る」に回す | 固定なし |
+| `ADS_GA4_CREDENTIALS_FILE`・`ADS_GSC_CREDENTIALS_FILE` | GA4・Search Console を読む鍵（サービスアカウントか authorized_user の JSON）の場所。同じファイルでよい | その道具が、用意の仕方を返す |
+| `ADS_ALLOWED_GA4_PROPERTY_IDS`・`ADS_ALLOWED_GSC_SITES` | 読んでよい GA4 のプロパティ（数字）と Search Console のサイト（`sc-domain:example.com` か `https://example.com/`） | その道具が断る |
+| `ADS_CHATGPT_KEY_FILE`・`ADS_ALLOWED_CHATGPT_ACCOUNT_IDS` | ChatGPT の広告の API キーのファイルの場所と、読んでよい広告アカウント（`adacct_…`） | その道具が、用意の仕方か断りを返す |
+| `ADS_LINEYAHOO_TOKEN_FILE`・`ADS_ALLOWED_LINEYAHOO_ACCOUNT_IDS`・`ADS_LINEYAHOO_API_VERSION` | LINEヤフー広告の鍵（JSON）の場所、読んでよいアカウント（`search:数字`・`display:数字`）、API の版 | その道具が、用意の仕方か断りを返す |
+| `ADS_MICROSOFT_TOKEN_FILE`・`ADS_ALLOWED_MICROSOFT_ACCOUNT_IDS` | Microsoft 広告の鍵（JSON）の場所と、読んでよいアカウント | その道具が、用意の仕方か断りを返す |
+| `ADS_CHANGES_DIR` | 変える案の下書きと実行の記録の置き場 | このフォルダの `changes/` |
+| `ADS_ENABLE_CHANGES` | `1` のときだけ `ochinana-ads-change apply`・`undo` が動く。**端末で付けるだけ。AI のアプリの設定には入れない** | 実行を断る |
+| `ADS_CHANGE_LIMITS` | 変える操作の上限（JSON。`{"1 回の件数": 20, "1 日の件数": 50, "1 回の予算の増額（円）": 0, "1 日の予算の増額（円）": 0, "予算の増額の率（%）": 20}`） | この既定の値 |
 | `META_ADS_TOKEN_FILE` | Meta のシステムユーザーのトークンを書いたファイルの場所（例 `~/.config/ochinana-ads/meta-ads-token`） | Meta の道具が、用意の仕方を返す |
 | `ADS_ALLOWED_META_ACCOUNT_IDS` | 読んでよい Meta の広告アカウントの ID（カンマ区切り。`act_` は付けても付けなくてもよい） | Meta の道具が断る |
 | `META_ADS_API_VERSION` | Marketing API の版 | `v27.0` |
@@ -291,10 +466,15 @@ uv run ochinana-ads-connect check --media meta
 
 ## 外へ送るもの
 
-- Google 広告 API へ、読み取りの問い合わせ（GAQL）を送ります。変更する呼び出しはありません。
+- Google 広告 API へ、読み取りの問い合わせ（GAQL）を送ります。AI の道具（MCP のサーバー）には、変更する呼び出しはありません。
+- 本人が端末で `ochinana-ads-change review`・`apply`・`undo` を動かしたときだけ、Google 広告 API へ検査（`validate_only`）と変更の呼び出しを送ります。
 - `audit_landing_page` と `run_checks` の LP の点検は、LP の URL を PageSpeed Insights（Google の公開の計測）に送ります。送るのは URL だけです。
 - `forecast_volume` は、キーワードの語・地域・言語を Google 広告 API（キーワードプランナー）に送ります。
 - `meta_*` の道具は、Meta の Graph API（graph.facebook.com）へ、読み取りの GET を送ります（広告アカウントの情報と Insights）。
+- `chatgpt_*` の道具は、ChatGPT の広告の API（api.ads.openai.com）へ、読み取りの GET を送ります。
+- LINEヤフー広告: `ADS_ALLOWED_LINEYAHOO_ACCOUNT_IDS`（search:数字 / display:数字）。送る先は ads-search.yahooapis.jp・ads-display.yahooapis.jp の決まった 5 つの読み取りの操作と、biz-oauth.yahoo.co.jp のトークンの発行だけ。
+- Microsoft 広告: `ADS_ALLOWED_MICROSOFT_ACCOUNT_IDS`（数字）。送る先は clientcenter / reporting.api.bingads.microsoft.com の決まった 3 つの操作と、login.microsoftonline.com のトークンの発行。レポートのファイルは Poll が返す URL から鍵なしで落とす（ドメインは公式が変わりうると書くので固定しない。https だけ）。
+- `ga4_*`・`gsc_*` の道具は、GA4 の Data API・Admin API と Search Console API へ読み取りの問い合わせを送ります。GA4 の runReport と Search Console の searchAnalytics.query は Google の仕様で POST ですが、送るのはこの 2 つの決まった URL だけで、要求するスコープは readonly だけです。
 - `ochinana-ads-connect token` は、許可を受けるために Google のログインの画面とやり取りします。
 - そのほかの道具は、外へ何も送りません。
 

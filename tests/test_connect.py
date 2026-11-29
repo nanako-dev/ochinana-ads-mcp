@@ -222,3 +222,16 @@ def test_check_connection_はAPIの失敗を言い換える(creds):
 
     out = tools.check_connection(run=_run, accessible=boom)
     assert out["段"][1]["結果"] == "直す" and "Explorer" in out["段"][1]["理由"]
+
+
+def test_許可リストが空なら_各道具とcheck_connectionが直し方を返す(monkeypatch, creds):
+    from ochinana_ads import gaql
+    monkeypatch.setattr(gaql, "ALLOWED_CUSTOMER_IDS", ())
+    monkeypatch.setattr(tools, "ALLOWED_CUSTOMER_IDS", ())
+    for call in (lambda: gaql.normalize_customer_id("1112223333"), lambda: tools.list_accounts(run=_run),
+                 lambda: tools.morning_routine(end="2026-11-29")):
+        with pytest.raises(ValueError, match="許可リストが空です.*ochinana-ads-connect check.*ADS_ALLOWED_CUSTOMER_IDS"):
+            call()
+    out = tools.check_connection(run=_run, accessible=lambda: ["1112223333"])
+    assert out["段"][2]["結果"] == "直す" and "ADS_ALLOWED_CUSTOMER_IDS" in out["段"][2]["理由"]
+    assert "connect check" in out["結論"]

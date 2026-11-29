@@ -140,10 +140,12 @@ def test_原則は文書の中身をそのまま返す():
 def test_変更する呼び出しをどこにも持たない():
     """読み取りだけの約束を、コードの文字で確かめる。"""
     pkg = Path(inspect.getfile(ochinana_ads)).parent
-    for py in pkg.glob("*.py"):
+    for py in pkg.rglob("*.py"):  # 下のフォルダ（connectors/ など）も見る
         src = py.read_text(encoding="utf-8").lower()
         assert "mutate" not in src, f"{py.name} に変更の呼び出しがある"
         assert "validate_only" not in src
+        import re as _re
+        assert not _re.search(r"^\s*(from|import)\s+ochinana_ads_change", src, _re.M), f"{py.name} が変える部品を読み込んでいる"  # MCP のサーバーは変える部品を読まない
 
 
 def test_鍵をこのフォルダに置いていない():

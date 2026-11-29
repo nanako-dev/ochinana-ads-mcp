@@ -1,6 +1,6 @@
 [project]
 name = "ochinana-ads-mcp"
-version = "0.19.0"
+version = "0.21.0"
 description = "OCHINANA の広告運用セット（読む道具・点検・見込み・知識ベース・計算の道具）"
 requires-python = ">=3.12"
 license = "MIT"
@@ -10,6 +10,7 @@ dependencies = ["mcp>=1.10", "google-ads>=28"]
 [project.scripts]
 ochinana-ads = "ochinana_ads.server:main"
 ochinana-ads-connect = "ochinana_ads.connect:main"
+ochinana-ads-change = "ochinana_ads_change.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

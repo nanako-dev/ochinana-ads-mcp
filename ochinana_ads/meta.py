@@ -17,27 +17,26 @@ from __future__ import annotations
 import json
 import os
 import re
-import stat as _stat
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
+
+from .connectors.base import Allowlist, Connector, ConnectorError, Secret, http_get, register, scrub
 
 ENV_TOKEN_FILE = "META_ADS_TOKEN_FILE"
 ENV_ALLOWED = "ADS_ALLOWED_META_ACCOUNT_IDS"
 ENV_API_VERSION = "META_ADS_API_VERSION"
 DEFAULT_API_VERSION = "v27.0"  # 2026-11-04 の最新（65 §3-1）。アプリの設定で自動更新されることがある
 BASE = "https://graph.facebook.com"
-ROOT = Path(__file__).resolve().parent.parent
 
 LEVELS = ("campaign", "adset", "ad")
 LEVEL_JA = {"campaign": "キャンペーン", "adset": "広告セット", "ad": "広告"}
 INSIGHT_FIELDS = ("account_currency", "campaign_id", "campaign_name", "adset_id", "adset_name", "ad_id", "ad_name",
-                  "objective", "optimization_goal", "date_start", "date_stop", "impressions", "reach", "clicks",
+                  "objective", "optimization_goal", "date_start", "date_stop", "impressions", "reach", "frequency", "clicks",
                   "inline_link_clicks", "inline_link_click_ctr", "cost_per_inline_link_click", "cpm", "spend",
                   "results", "cost_per_result")
+# frequency は meta_reports の点検（頻度の高い広告セット）が使う。推定値で、日や行を足し上げない（65 §4-1）
 ACCOUNT_FIELDS = "account_id,name,currency,timezone_name,account_status"
 ACCOUNT_STATUS_JA = {1: "有効", 2: "停止", 3: "未払い", 7: "審査待ち（リスク）", 8: "清算待ち", 9: "猶予期間",
                      100: "閉鎖待ち", 101: "閉鎖", 201: "有効（任意）", 202: "閉鎖（任意）"}
@@ -59,14 +58,14 @@ NOTES = {
 }
 
 
-class MetaError(RuntimeError):
+class MetaError(ConnectorError):
     """利用者に見せてよい文だけを持つ（鍵・URL は入れない）。"""
 
 
 Fetch = Callable[[str, Dict[str, str]], Tuple[int, Dict[str, str], bytes]]
 
 
-# ---------------- 設定（許可リスト・鍵のファイル） ----------------
+# ---------------- 設定（許可リスト・鍵のファイル）。共通の口（connectors/base.py）の部品を使う ----------------
 
 def normalize_account_id(v: str) -> str:
     s = str(v or "").strip()
@@ -76,79 +75,30 @@ def normalize_account_id(v: str) -> str:
     return s
 
 
+SECRET = Secret(ENV_TOKEN_FILE, "Meta ", "Meta のシステムユーザーのアクセストークンを 1 行だけ書いたファイルを作り、chmod 600 にする")
+ALLOW = Allowlist(ENV_ALLOWED, "Meta の", normalize_account_id, "ochinana-ads-connect check --media meta")
+
+
 def allowed_ids() -> Tuple[str, ...]:
-    raw = os.environ.get(ENV_ALLOWED, "")
-    out = []
-    for x in re.split(r"[,\s、]+", raw):
-        if x.strip():
-            out.append(normalize_account_id(x))
-    return tuple(dict.fromkeys(out))
+    return ALLOW.ids()
 
 
 def require_allowed(account_id: str) -> str:
-    aid = normalize_account_id(account_id)
-    allowed = allowed_ids()
-    if not allowed:
-        raise ValueError(f"Meta の許可リストが空。本人が端末で `ochinana-ads-connect check --media meta` を動かし、"
-                         f"出た 1 行（{ENV_ALLOWED}=…）を AI のアプリの設定に足す")
-    if aid not in allowed:
-        raise ValueError(f"広告アカウント {aid} は Meta の許可リストに無いので読まない（API は呼んでいない）。"
-                         f"読む物は list_accounts ではなく meta_list_accounts で確かめる")
-    return aid
+    return ALLOW.require(account_id)
 
 
 def token_file_status() -> dict:
     """鍵のファイルの確かめ（中身は開かない。有無・大きさ・権限・置き場所だけ）。"""
-    path = os.environ.get(ENV_TOKEN_FILE)
-    if not path:
-        return {"設定": "無い", "直し方": f"Meta のシステムユーザーのアクセストークンを 1 行だけ書いたファイルを作り、"
-                                      f"chmod 600 にして、環境変数 {ENV_TOKEN_FILE} にその場所を入れて、AI のアプリを起動し直す"}
-    p = Path(path).expanduser()
-    if not p.is_file():
-        return {"設定": "ある", "ファイル": "見つからない", "場所": str(p), "直し方": "場所を確かめる"}
-    st = p.stat()
-    out = {"設定": "ある", "ファイル": "ある", "場所": str(p), "大きさ": f"{st.st_size} バイト"}
-    warn = []
-    if st.st_mode & (_stat.S_IRGRP | _stat.S_IROTH):
-        warn.append("ほかのユーザーも読める権限になっている。chmod 600 で本人だけにする")
-    if ROOT in p.resolve().parents:
-        warn.append("この道具のフォルダの中にある。誤って公開しないよう、フォルダの外へ移す")
-    if warn:
-        out["注意"] = warn
-    return out
+    return SECRET.status()
 
 
 def _read_token() -> str:
-    """呼ぶ直前にだけ読む。1 行の文字列か、{"access_token": "..."} の JSON。値は返すだけで、どこにも書かない。"""
-    st = token_file_status()
-    if st.get("ファイル") != "ある":
-        raise MetaError("Meta の鍵のファイルが無い。" + st.get("直し方", ""))
-    text = Path(os.environ[ENV_TOKEN_FILE]).expanduser().read_text(encoding="utf-8").strip()
-    if text.startswith("{"):
-        try:
-            text = str(json.loads(text).get("access_token", "")).strip()
-        except ValueError:
-            raise MetaError("鍵のファイルの JSON が読めない（中身は表示しない）") from None
-    elif "=" in text and "\n" not in text and not text.startswith("EA"):
-        text = text.split("=", 1)[1].strip()
-    if not text or "\n" in text or " " in text:
-        raise MetaError("鍵のファイルの形が違う。アクセストークンだけを 1 行で書く（中身は表示しない）")
-    return text
+    """呼ぶ直前にだけ読む。値は返すだけで、どこにも書かない。"""
+    return SECRET.read(MetaError)
 
 
-# ---------------- 呼び出し（GET だけ） ----------------
-
-def _http_get(url: str, headers: Dict[str, str]) -> Tuple[int, Dict[str, str], bytes]:
-    req = urllib.request.Request(url, headers=headers, method="GET")
-    try:
-        with urllib.request.urlopen(req, timeout=60) as res:  # noqa: S310  読む先は graph.facebook.com だけ
-            return res.status, {k.lower(): v for k, v in res.headers.items()}, res.read()
-    except urllib.error.HTTPError as ex:
-        return ex.code, {k.lower(): v for k, v in (ex.headers or {}).items()}, ex.read() or b""
-
-
-def _scrub(text: str, token: str) -> str:
-    return text.replace(token, "[鍵]") if token else text
+_http_get = http_get
+_scrub = scrub
 
 
 def usage_pct(headers: Dict[str, str]) -> Dict[str, float]:
@@ -559,5 +509,18 @@ def discover(client: Optional[Client] = None) -> List[dict]:
     """このトークンで読める広告アカウントの一覧（端末の connect check だけで使う。AI の道具からは呼ばない）。"""
     c = _client(client)
     rows = c.get_all("/me/adaccounts", {"fields": ACCOUNT_FIELDS, "limit": "100"})
-    return [{"ID": normalize_account_id(r.get("account_id") or r.get("id", "")), "名前": r.get("name") or "",
+    return [{"ID": normalize_account_id(r.get("account_id") or r.get("id", "")),
+             "表示 ID": "act_" + normalize_account_id(r.get("account_id") or r.get("id", "")), "名前": r.get("name") or "",
              "通貨": r.get("currency") or "", "状態": ACCOUNT_STATUS_JA.get(r.get("account_status"), "")} for r in rows]
+
+
+CONNECTOR = register(Connector(
+    name="meta", label="Meta 広告", secret=SECRET, allowlist=ALLOW,
+    setup=("①Meta のビジネスポートフォリオ ②開発者のアプリ ③システムユーザーのトークン（広告アカウントの割り当ては"
+           "「パフォーマンスを確認」だけにすると二重の守り。ads_read だけにできるアプリならそうする） ④その鍵のファイルと環境変数 "
+           "⑤許可リスト。手順は README の「Meta 広告を読む」"),
+    check=check, discover=discover,
+    verified="本物の広告アカウントで、読むだけの呼び出しが通ることを確かめた（2026-11-26）",
+    tools=("meta_list_accounts", "meta_get_performance", "meta_get_daily", "report_numbers_meta", "meta_get_anomalies",
+           "meta_measure_effect", "meta_run_checks"),
+))

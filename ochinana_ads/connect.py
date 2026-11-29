@@ -217,30 +217,43 @@ META_SETUP = (
 )
 
 
-def cmd_check_meta(args, client=None, ask: Callable[[str], str] = input) -> Optional[dict]:
-    from . import meta
+SETUP_TEXT = {"meta": META_SETUP}
 
+
+def cmd_check_media(args, client=None, ask: Callable[[str], str] = input) -> Optional[dict]:
+    """Google 以外の媒体（登録簿の Connector）の一覧を端末に出し、選んだ ID から許可リストの 1 行を作る。"""
+    from .connectors import load_all
+    from .connectors.base import REGISTRY, ConnectorError
+
+    load_all()
+
+    name = getattr(args, "media", "")
+    c = REGISTRY.get(name)
+    if c is None or c.discover is None:
+        raise ConnectError(f"--media {name!r} は、端末の一覧に対応していない")
     if not getattr(args, "allow_pipe", False) and not sys.stdout.isatty():
         raise ConnectError("check は、本人が自分の端末で動かすためのもの。端末で直接動かす")
-    st = meta.token_file_status()
+    st = c.secret.status() if c.secret else {"ファイル": "ある"}
     if st.get("ファイル") != "ある":
-        print(META_SETUP)
+        print(SETUP_TEXT.get(name) or f"{c.label}を読むための用意: {c.setup}")
         print(f"\nいまの状態: {st.get('直し方', '')}")
         return None
     for w in st.get("注意", []):
         print("注意: " + w)
     try:
-        rows = meta.discover(client)
-    except meta.MetaError as ex:
+        rows = c.discover(client)
+    except ConnectorError as ex:
         raise ConnectError(str(ex)) from None
-    print("このトークンで読める Meta の広告アカウント（この一覧は AI に貼らないでください）:\n")
+    print(f"この鍵で読める{c.label}のアカウント（この一覧は AI に貼らないでください）:\n")
     for i, r in enumerate(rows, 1):
         extra = f"  ※{r['状態']}" if r.get("状態") and r["状態"] != "有効" else ""
-        print(f"  {i:>2}. act_{r['ID']}  {r['名前']}  [{r['通貨']}]{extra}")
+        shown = r.get("表示 ID") or r["ID"]
+        cur = f"  [{r['通貨']}]" if r.get("通貨") and r["通貨"] != "-" else ""
+        print(f"  {i:>2}. {shown}  {r.get('名前', '')}{cur}{extra}")
     if not rows:
-        print("  （無い）システムユーザーに広告アカウントが割り当てられていない。ビジネス設定で割り当てる。")
+        print("  （無い）この鍵に割り当てられたアカウントが無い。")
         return None
-    raw = ask("\nAI に読ませる広告アカウントの番号を、カンマ区切りで入れてください（何もせず Enter で終わり）: ").strip()
+    raw = ask("\nAI に読ませるアカウントの番号を、カンマ区切りで入れてください（何もせず Enter で終わり）: ").strip()
     if not raw:
         return None
     picked = []
@@ -251,8 +264,9 @@ def cmd_check_meta(args, client=None, ask: Callable[[str], str] = input) -> Opti
         if not x.isdigit() or not 1 <= int(x) <= len(rows):
             raise ConnectError(f"番号 {x!r} は一覧に無い")
         picked.append(rows[int(x) - 1])
-    line = f"{meta.ENV_ALLOWED}=" + ",".join(dict.fromkeys(r["ID"] for r in picked))
-    notes = [f"act_{r['ID']} の通貨は {r['通貨']}。金額はその通貨のまま返す" for r in picked if r["通貨"] and r["通貨"] != "JPY"]
+    line = f"{c.allowlist.env}=" + ",".join(dict.fromkeys(r["ID"] for r in picked))
+    notes = [f"{r.get('表示 ID') or r['ID']} の通貨は {r['通貨']}。金額はその通貨のまま返す"
+             for r in picked if r.get("通貨") and r["通貨"] != "JPY"]
     print("\nAI のアプリの設定（環境変数）に、次の 1 行を足してください:\n")
     print("  " + line)
     for n in notes:
@@ -261,9 +275,12 @@ def cmd_check_meta(args, client=None, ask: Callable[[str], str] = input) -> Opti
     return {"line": line, "notes": notes}
 
 
+cmd_check_meta = cmd_check_media
+
+
 def cmd_check(args, client=None, ask: Callable[[str], str] = input) -> Optional[dict]:
-    if getattr(args, "media", "google") == "meta":
-        return cmd_check_meta(args, client, ask)
+    if getattr(args, "media", "google") != "google":
+        return cmd_check_media(args, client, ask)
     if not getattr(args, "allow_pipe", False) and not sys.stdout.isatty():
         raise ConnectError("check は、本人が自分の端末で動かすためのもの（一覧に勤務先や取引先のアカウントが混じることがあるので、"
                            "AI や別のプログラムの出力には出さない）。端末で直接動かす")
@@ -309,7 +326,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     t.add_argument("--login-customer-id", default="", help="マネージャー経由で読むときの、マネージャーの 10 桁")
     t.add_argument("--force", action="store_true", help="同じ名前のファイルがあっても上書きする")
     c = sub.add_parser("check", help="読めるアカウントを一覧にし、許可リストの 1 行を作る")
-    c.add_argument("--media", choices=("google", "meta"), default="google", help="どの媒体を確かめるか（既定は google）")
+    from .connectors import load_all
+    from .connectors.base import REGISTRY
+
+    load_all()
+    media = ("google",) + tuple(n for n, x in REGISTRY.items() if x.discover)
+    c.add_argument("--media", choices=media, default="google", help="どの媒体を確かめるか（既定は google）")
     args = ap.parse_args(argv)
     try:
         if args.cmd == "token":
