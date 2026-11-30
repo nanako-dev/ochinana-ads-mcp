@@ -5,7 +5,7 @@
 守り:
 - LINEヤフー広告 API は、一覧（get）もレポートも、すべて POST で呼ぶ仕様（下の出どころ）。base.py の GetClient
   （GET だけ）では読めないので、このファイルの Client が「決まった URL にだけ POST する」形で送る。
-  送ってよいのは POST_ROUTES の 5 つの操作（BaseAccountService/get・AccountService/get・
+  送ってよいのは POST_ROUTES の 6 つの操作（BaseAccountService/get・AccountService/get・
   ReportDefinitionService/add・get・download・remove）と、トークンの発行（TOKEN_URL）だけ。ほかの URL・メソッドは送らずに断る。
   ReportDefinitionService/add は「レポートの作成の依頼（ジョブ）」を作る操作で、広告の設定は変えない。読み終えたら（失敗しても）、
   この呼び出しで作ったジョブだけを remove で消す（アカウントにたまらないように。2026-12-01）。
@@ -35,6 +35,18 @@
   CONVERSIONS_VIA_AD_CLICK）と型（検索の COST は LONG、ディスプレイの COST は DOUBLE）:
   https://github.com/yahoojp-marketing/ads-search-api-documents/tree/master/reports/v20/jp
   https://github.com/yahoojp-marketing/ads-display-api-documents/tree/master/reports/v20/jp
+- API の版（2026-11-30 に確認）: v21 のリリースは 2026-12-09（予定、11/18 に「実施延期に伴い更新」と追記されたが日付は同じ）。
+  v19 はサポート終了 2027-01-14・システム終了 2027-03 頃、v18 はシステム終了 2027-01-14（いずれも予定）。v20 の終わりは
+  リリースノートの表で「未定」（同じ表は v19 も「未定」のままで、告知と食い違う）。v21 の変更点の告知に、ここで使う
+  6 つの操作の話は無い（ディスプレイは「I/F の変更を予定、詳細はリリース時」）。公式 GitHub の design/ は v20 まで
+  （v21 の定義はまだ無い）。v19→v20 では、検索の 3 サービスの定義は同じ、ディスプレイは ReportType から SEARCH_TARGET
+  が消えただけ（ここでは使わない）。なので既定は v20 のまま。v21 は ADS_LINEYAHOO_API_VERSION=v21 で切り替えられ、
+  URL の版だけが変わる（本文・項目名は同じものを送る。v21 で本当に通るかは、定義が出てから確かめる）:
+  https://ads-developers.yahoo.co.jp/ja/ads-api/announcement/261021.html
+  https://ads-developers.yahoo.co.jp/ja/ads-api/developers-guide/release-note.html
+- ディスプレイの一部レポート（コンバージョン経路・アトリビューションモデル比較・横断リーチ）は 2027-01-13 に終了。
+  ここでは使わない（種類を指定しないので既定のレポート）:
+  https://ads-developers.yahoo.co.jp/ja/ads-api/announcement/261117.html
 - 列の意味・推定コンバージョン・計上日: 媒体仕様メモ/LINEヤフー広告の基礎/65_APIとレポートの取り出し.md（11/19 確認）
 
 未確認:
@@ -43,7 +55,8 @@
 - download の応答が CSV の本文そのものか（公式の手引きの例は CSV の本文。ここではそう読み、JSON ならエラーとして読む）。
 - DAY の値の形（公式の一覧に例が無い）。8 桁の数字と、区切りのある形の両方を YYYY-MM-DD にそろえる。
 - 「参照権限」だけのビジネス ID で ReportDefinitionService/add が通るか（管理画面では参照権限でもレポートを作れる）。
-- 税込みか税抜きか。v21（12/9 の予定）での変わり目。既定は v20 のまま（ADS_LINEYAHOO_API_VERSION で変えられる）。
+- 税込みか税抜きか。v21（12/9 の予定）で 6 つの操作の URL・本文・項目名が変わらないか（定義が未公開）。
+  既定は v20 のまま（ADS_LINEYAHOO_API_VERSION=v21 で変えられる）。
 """
 from __future__ import annotations
 
@@ -60,6 +73,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 from .base import Allowlist, Connector, ConnectorError, Secret, not_ready, register, scrub
+from . import base as _base
 
 ENV_TOKEN_FILE = "ADS_LINEYAHOO_TOKEN_FILE"
 ENV_ALLOWED = "ADS_ALLOWED_LINEYAHOO_ACCOUNT_IDS"
@@ -188,7 +202,7 @@ def api_version() -> str:
 
 def _http_send(method: str, url: str, headers: Dict[str, str], body: bytes) -> Tuple[int, Dict[str, str], bytes]:
     """本物の送り方。Client.guard を通ったものだけを受ける。"""
-    req = urllib.request.Request(url, data=body, headers=headers, method=method)
+    req = urllib.request.Request(url, data=body, headers={"User-Agent": _base.USER_AGENT, **headers}, method=method)
     try:
         with urllib.request.urlopen(req, timeout=60) as res:  # noqa: S310  送る先は guard で決まった URL だけ
             return res.status, {k.lower(): v for k, v in res.headers.items()}, res.read(MAX_REPORT_BYTES + 1)

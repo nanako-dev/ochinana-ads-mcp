@@ -340,10 +340,10 @@ def test_アカウントの一覧で_キーが許可リストの外なら注意�
 
 # ---------------- 接続の確かめ ----------------
 
-def test_登録簿に入り_確かめの度合いは未確認と書く():
+def test_登録簿に入り_確かめの度合いは本物で確かめたと書く():
     c = base.REGISTRY["chatgpt"]
     assert c.discover is chatgpt.discover and c.check is chatgpt.check
-    assert c.verified.startswith("本物のアカウントでは未確認")
+    assert c.verified.startswith("本物の広告アカウントで、読むだけの呼び出しが通ることを確かめた（")
     assert c.tools == ("chatgpt_list_accounts", "chatgpt_get_performance", "chatgpt_get_daily")
 
 
@@ -381,7 +381,7 @@ def test_check_connectionにChatGPTの段が付く(monkeypatch):
     monkeypatch.delenv("GOOGLE_ADS_CONFIGURATION_FILE_PATH", raising=False)
     out = tools.check_connection(run=lambda *a: [], accessible=lambda: [])
     part = out["ChatGPT の広告"]
-    assert "結論" in part and part["確かめの度合い"].startswith("本物のアカウントでは未確認")
+    assert "結論" in part and part["確かめの度合い"].startswith("本物の広告アカウントで、読むだけの呼び出しが通ることを確かめた（")
 
 
 def test_discoverは_共通の端末の一覧の形で返す(env):

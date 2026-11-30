@@ -556,6 +556,7 @@
 
 ### Google 広告 API
 - 動画キャンペーン ガイド: https://developers.google.com/google-ads/api/docs/video/overview
+- Google 広告 API のフィールド一覧の写し（v25、2026-11-10 取得）
 
 ### Google 公式ブログ・Think with Google
 - 動画キャンペーン グループ（2026-07-13）: https://blog.google/products/ads-commerce/video-campaign-groups/

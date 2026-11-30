@@ -179,10 +179,14 @@ def test_送るURLと署名の引数がそろう(env):
 # ---------------- 守り ----------------
 
 def test_呼ぶのはGETだけで_書き込みの呼び方がコードに無い():
+    token_src = inspect.getsource(x_ads._post_token)  # POST はトークンの作り直しの送り口の中だけ（TOKEN_URL だけ）
     src = inspect.getsource(x_ads)
-    assert "urlopen(" not in src and "method=" not in src  # 外へ出る口は共通の口（base.http_get）の GET だけ
+    assert src.count(token_src) == 1
+    src = src.replace(token_src, "")
+    assert "urlopen(" not in src and "method=" not in src  # Ads API への口は共通の口（base.http_get）の GET だけ
     assert x_ads.http_get is base.http_get
     assert '"POST"' not in src and "'POST'" not in src
+    assert token_src.index("guard_token_url(url)") < token_src.index("urlopen(")
     names = [n for n, _ in inspect.getmembers(x_ads.XAdsClient, inspect.isfunction)]
     assert not [n for n in names if n.lower().startswith(("post", "put", "patch", "delete"))]
     assert issubclass(x_ads.XAdsClient, base.GetClient)
@@ -621,3 +625,285 @@ def test_端末のcheckで_許可リストの1行を作る(env, monkeypatch, cap
     monkeypatch.delenv(x_ads.ENV_CRED_FILE)
     assert connect.cmd_check_media(argparse.Namespace(media="x", allow_pipe=True), client=client(fake), ask=lambda _: "1") is None
     assert "Ads API" in capsys.readouterr().out
+
+
+# ---------------- OAuth 2.0（Bearer・ads.read・更新） ----------------
+
+O2_AT, O2_RT = "fakeO2AccessTokenShouldNeverAppear111", "fakeO2RefreshTokenShouldNeverAppear222"
+O2_CID, O2_CS = "fakeO2ClientId333", "fakeO2ClientSecretShouldNeverAppear444"
+NEW_AT, NEW_RT = "fakeO2NewAccessTokenShouldNeverAppear555", "fakeO2NewRefreshTokenShouldNeverAppear666"
+O2_SECRETS = (O2_AT, O2_RT, O2_CS, NEW_AT, NEW_RT)
+
+
+def write_o2(path, **over):
+    data = {"access_token": O2_AT, "refresh_token": O2_RT, "client_id": O2_CID, "scope": "ads.read offline.access",
+            "expires_at": int(NOW + 3600), "メモ": "本人のメモ（書き換えない）"}
+    data.update(over)
+    path.write_text(json.dumps({k: v for k, v in data.items() if v is not None}, ensure_ascii=False), encoding="utf-8")
+    os.chmod(path, 0o600)
+
+
+class FakeToken:
+    """トークンの発行の口（POST）の模擬。送った URL・ヘッダー・本文を記録し、決めた応答を返す。"""
+
+    def __init__(self, status=200, body=None):
+        self.status = status
+        self.body = body if body is not None else {"token_type": "bearer", "expires_in": 7200, "access_token": NEW_AT,
+                                                   "scope": "ads.read offline.access", "refresh_token": NEW_RT}
+        self.calls = []
+
+    def __call__(self, url, headers, body):
+        self.calls.append((url, dict(headers), dict(urllib.parse.parse_qsl(body.decode()))))
+        return self.status, {}, json.dumps(self.body).encode()
+
+
+def o2_client(fake, token=None):
+    return x_ads.make_client(fetch=fake, sleep=lambda s: None, now=lambda: NOW, nonce=lambda: "fixednonce",
+                             token_send=token or FakeToken())
+
+
+def no_o2_secret(obj):
+    s = json.dumps(obj, ensure_ascii=False) if not isinstance(obj, str) else obj
+    return not any(x in s for x in O2_SECRETS)
+
+
+def test_OAuth2の鍵のファイルを見分けて読み_中身はreprに出さない(env):
+    f = env / "x_ads.json"
+    write_o2(f)
+    creds = x_ads.read_credentials()
+    assert isinstance(creds, x_ads.OAuth2Credentials)
+    assert creds.scope == ("ads.read", "offline.access") and creds.can_refresh() and creds.expires_at == NOW + 3600
+    assert no_o2_secret(repr(creds))
+    write_o2(f, refresh_token=None, client_id=None, scope=["ads.read"], expires_at=None)
+    creds = x_ads.read_credentials()
+    assert not creds.can_refresh() and creds.scope == ("ads.read",) and creds.expires_at is None
+    write_o2(f, access_token=None, refresh_token=None)
+    with pytest.raises(x_ads.XAdsError, match="access_token が無い") as ei:
+        x_ads.read_credentials()
+    assert no_o2_secret(str(ei.value))
+    write_o2(f, access_token="has space")
+    with pytest.raises(x_ads.XAdsError, match="空白"):
+        x_ads.read_credentials()
+    write_o2(f, expires_at="あした")
+    with pytest.raises(x_ads.XAdsError, match="expires_at"):
+        x_ads.read_credentials()
+    # 1.0a の項目が 1 つでもあれば 1.0a とみて、足りない項目を返す（OAuth 2.0 と取り違えない）
+    write_o2(f, consumer_key=CK)
+    with pytest.raises(x_ads.XAdsError, match="consumer_secret"):
+        x_ads.read_credentials()
+
+
+def test_OAuth2ではBearerをヘッダーだけで送り_署名もURLの鍵も付けない(env):
+    write_o2(env / "x_ads.json")
+    fake = Fake(routes_for())
+    token = FakeToken()
+    out = x_ads.list_accounts(client=o2_client(fake, token))
+    assert out["アカウント"][0]["ID"] == A1 and token.calls == []  # 期限の内なので作り直さない
+    for url, headers in fake.calls:
+        assert headers["Authorization"] == f"Bearer {O2_AT}" and "oauth_signature" not in headers["Authorization"]
+        assert O2_AT not in url and "oauth_" not in url and url.startswith("https://ads-api.x.com/12/")
+    assert no_o2_secret(out)
+
+
+def test_OAuth2の期限が近ければ_決まったURLだけに更新のPOSTを送り_鍵のファイルの決まった項目だけ書き換える(env):
+    f = env / "x_ads.json"
+    write_o2(f, expires_at=int(NOW + 60), client_secret=O2_CS)  # 5 分を切っている
+    fake = Fake(routes_for())
+    token = FakeToken()
+    x_ads.list_accounts(client=o2_client(fake, token))
+    assert len(token.calls) == 1
+    url, headers, form = token.calls[0]
+    assert url == x_ads.TOKEN_URL == "https://api.x.com/2/oauth2/token"
+    assert form == {"grant_type": "refresh_token", "refresh_token": O2_RT, "client_id": O2_CID}
+    assert headers["Content-Type"] == "application/x-www-form-urlencoded"
+    import base64 as b64
+    assert headers["Authorization"] == "Basic " + b64.b64encode(f"{O2_CID}:{O2_CS}".encode()).decode()  # confidential のアプリ
+    assert all(h["Authorization"] == f"Bearer {NEW_AT}" for _, h in fake.calls)
+    saved = json.loads(f.read_text(encoding="utf-8"))
+    assert saved["access_token"] == NEW_AT and saved["refresh_token"] == NEW_RT  # 1 回限りなので新しいものを保存する
+    assert saved["expires_at"] == int(NOW + 7200) and saved["scope"] == "ads.read offline.access"
+    assert saved["メモ"] == "本人のメモ（書き換えない）" and saved["client_id"] == O2_CID and saved["client_secret"] == O2_CS
+    assert oct(os.stat(f).st_mode & 0o777) == "0o600"
+    assert not [p for p in env.iterdir() if p.name.startswith(".ochinana-ads-")]  # 一時ファイルを残さない
+
+
+def test_publicのアプリはBasicを付けず_本文のclient_idだけで更新する(env):
+    write_o2(env / "x_ads.json", expires_at=int(NOW - 1))
+    token = FakeToken()
+    x_ads.list_accounts(client=o2_client(Fake(routes_for()), token))
+    _, headers, form = token.calls[0]
+    assert "Authorization" not in headers and form["client_id"] == O2_CID
+
+
+def test_OAuth2で401なら_1回だけ作り直して呼び直す(env):
+    write_o2(env / "x_ads.json", expires_at=None)  # 期限が分からないときは、401 で作り直す
+    seen = []
+
+    def fetch(url, headers):
+        seen.append(headers["Authorization"])
+        if headers["Authorization"] == f"Bearer {O2_AT}":
+            return 401, {}, json.dumps({"errors": [{"code": "UNAUTHORIZED_ACCESS", "message": "x"}]}).encode()
+        return 200, {}, json.dumps(account(A1)).encode()
+
+    token = FakeToken()
+    c = o2_client(fetch, token)
+    assert c.get(f"/12/accounts/{A1}")["data"]["id"] == A1
+    assert seen == [f"Bearer {O2_AT}", f"Bearer {NEW_AT}"] and len(token.calls) == 1
+
+
+def test_OAuth2で作り直しても401なら_読める文と直し方を返し_鍵を出さない(env):
+    write_o2(env / "x_ads.json", expires_at=None)
+
+    def fetch(url, headers):
+        return 401, {}, json.dumps({"errors": [{"code": "UNAUTHORIZED_ACCESS", "message": f"bad {headers['Authorization']}"}]}).encode()
+
+    token = FakeToken()
+    with pytest.raises(x_ads.XAdsError) as ei:
+        o2_client(fetch, token).get(f"/12/accounts/{A1}")
+    msg = str(ei.value)
+    assert "2 時間" in msg and no_o2_secret(msg) and len(token.calls) == 1
+
+
+def test_更新トークンが使えなければ_鍵を出さずに取り直し方を返す(env):
+    f = env / "x_ads.json"
+    write_o2(f, expires_at=int(NOW - 1))
+    token = FakeToken(400, {"error": "invalid_request", "error_description": f"Value passed for the token was invalid {O2_RT}"})
+    fake = Fake(routes_for())
+    with pytest.raises(x_ads.XAdsError) as ei:
+        o2_client(fake, token).get(f"/12/accounts/{A1}")
+    msg = str(ei.value)
+    assert "1 回限り" in msg and "offline.access" in msg and no_o2_secret(msg)
+    assert fake.calls == [] and json.loads(f.read_text(encoding="utf-8"))["refresh_token"] == O2_RT  # 失敗では書き換えない
+
+
+def test_作り直せない鍵で期限が切れていれば_APIを呼ばずに直し方を返す(env):
+    write_o2(env / "x_ads.json", expires_at=int(NOW - 1), refresh_token=None)
+    fake, token = Fake(routes_for()), FakeToken()
+    with pytest.raises(x_ads.XAdsError, match="offline.access"):
+        o2_client(fake, token).get(f"/12/accounts/{A1}")
+    assert fake.calls == [] and token.calls == []
+
+
+def test_トークンの発行の口は_決まったURLのほかへは送らない(env, monkeypatch):
+    sent = []
+    monkeypatch.setattr(x_ads.urllib.request, "urlopen", lambda req, timeout=None: sent.append(req.full_url))
+    for bad in ("https://ads-api.x.com/12/accounts", "https://api.x.com/2/oauth2/token?x=1", "http://api.x.com/2/oauth2/token",
+                "https://api.x.com/2/oauth2/revoke", "https://api.x.com.example/2/oauth2/token"):
+        with pytest.raises(ValueError, match="POST を送ってよい URL ではない"):
+            x_ads.guard_token_url(bad)
+        with pytest.raises(ValueError):
+            x_ads._post_token(bad, {}, b"")
+    assert sent == []
+    x_ads.guard_token_url(x_ads.TOKEN_URL)
+    names = [n for n, _ in inspect.getmembers(x_ads.XAdsClient, inspect.isfunction)]
+    assert not [n for n in names if n.lower().startswith(("post", "put", "patch", "delete"))]
+    assert "guard_token_url(TOKEN_URL)" in inspect.getsource(x_ads.XAdsClient._refresh)
+
+
+class FakeRes:
+    def __init__(self, status, body):
+        self.status, self.headers, self._body = status, {"Content-Type": "application/json"}, body
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_既定の送り口は_本文だけで決まったURLへPOSTし_APIはGETのまま(env, monkeypatch):
+    """本物の送り口（_post_token）を、urlopen だけ差し替えて通す。POST は TOKEN_URL への 1 回だけで、値は本文に入る。"""
+    f = env / "x_ads.json"
+    write_o2(f, expires_at=int(NOW - 1))
+    sent = []
+
+    def fake_urlopen(req, timeout=None):
+        sent.append((req.get_method(), req.full_url, dict(req.header_items()), req.data))
+        return FakeRes(200, json.dumps({"token_type": "bearer", "expires_in": 7200, "access_token": NEW_AT,
+                                        "scope": "ads.read offline.access", "refresh_token": NEW_RT}).encode())
+
+    monkeypatch.setattr(x_ads.urllib.request, "urlopen", fake_urlopen)
+    fake = Fake(routes_for())
+    c = x_ads.make_client(fetch=fake, sleep=lambda s: None, now=lambda: NOW, nonce=lambda: "fixednonce")
+    assert c.token_send is x_ads._post_token
+    x_ads.list_accounts(client=c)
+    assert len(sent) == 1
+    method, url, headers, body = sent[0]
+    assert method == "POST" and url == x_ads.TOKEN_URL and "?" not in url
+    assert dict(urllib.parse.parse_qsl(body.decode())) == {"grant_type": "refresh_token", "refresh_token": O2_RT,
+                                                          "client_id": O2_CID}
+    assert all(u.startswith("https://ads-api.x.com/12/") and O2_RT not in u and NEW_AT not in u for u, _ in fake.calls)
+    assert json.loads(f.read_text(encoding="utf-8"))["refresh_token"] == NEW_RT
+    assert oct(os.stat(f).st_mode & 0o777) == "0o600"
+
+
+def test_既定の送り口のHTTPの誤りも_鍵を出さずに直し方を返す(env, monkeypatch):
+    import io
+    import urllib.error
+
+    f = env / "x_ads.json"
+    write_o2(f, expires_at=int(NOW - 1))
+    before = f.read_text(encoding="utf-8")
+    body = json.dumps({"error": "invalid_request", "error_description": f"Value passed for the token was invalid {O2_RT}"}).encode()
+
+    def fake_urlopen(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {}, io.BytesIO(body))
+
+    monkeypatch.setattr(x_ads.urllib.request, "urlopen", fake_urlopen)
+    fake = Fake(routes_for())
+    c = x_ads.make_client(fetch=fake, sleep=lambda s: None, now=lambda: NOW, nonce=lambda: "fixednonce")
+    with pytest.raises(x_ads.XAdsError) as ei:
+        c.get(f"/12/accounts/{A1}")
+    msg = str(ei.value)
+    assert "HTTP 400" in msg and "1 回限り" in msg and no_o2_secret(msg)
+    assert fake.calls == [] and f.read_text(encoding="utf-8") == before  # 失敗では書き換えない
+
+    def broken(req, timeout=None):
+        raise OSError(f"connection reset {O2_RT}")
+
+    monkeypatch.setattr(x_ads.urllib.request, "urlopen", broken)
+    with pytest.raises(x_ads.XAdsError, match="つながらなかった（OSError）") as ei:
+        x_ads.make_client(fetch=fake, sleep=lambda s: None, now=lambda: NOW, nonce=lambda: "fixednonce").get(f"/12/accounts/{A1}")
+    assert no_o2_secret(str(ei.value))
+
+
+def test_鍵のファイルの書き換えは_決まった項目だけ(env):
+    write_o2(env / "x_ads.json")
+    with pytest.raises(ValueError, match="書き換えてよい項目ではない"):
+        x_ads.save_tokens({"client_id": "other"})
+
+
+def test_checkは_OAuth1なら読むだけの区分が無いと注記し_OAuth2のads_readを勧める(env):
+    fake = Fake({**routes_for(A1), **routes_for(A2)})
+    out = x_ads.check(client=client(fake))
+    step = out["段"][2]
+    assert step["方式"] == "OAuth 1.0a" and step["結果"] == "よい"
+    notes = " ".join(step["注記"])
+    assert "読むだけの区分が無い" in notes and "ads.read" in notes and "2027-01-31" in notes
+
+
+def test_checkは_OAuth2ならスコープを見せ_ads_readだけなら読むだけと書く(env):
+    f = env / "x_ads.json"
+    write_o2(f)
+    out = x_ads.check(client=o2_client(Fake({**routes_for(A1), **routes_for(A2)})))
+    step = out["段"][2]
+    assert step["方式"].startswith("OAuth 2.0") and step["スコープ"] == "ads.read offline.access" and step["結果"] == "よい"
+    assert any("鍵の側でも読むだけ" in n for n in step["注記"]) and out["結論"].startswith("X の広告もつながった")
+    assert no_o2_secret(out)
+    write_o2(f, scope="ads.read ads.write offline.access")
+    step = x_ads.check(client=o2_client(Fake({**routes_for(A1), **routes_for(A2)})))["段"][2]
+    assert step["結果"].startswith("注意") and any("ads.write がある" in n for n in step["注記"])
+    write_o2(f, scope="tweet.read users.read")
+    step = x_ads.check(client=o2_client(Fake({**routes_for(A1), **routes_for(A2)})))["段"][2]
+    assert step["結果"] == "直す" and any("ads.read が無い" in n for n in step["注記"])
+    assert any("offline.access が無い" in n for n in step["注記"])
+
+
+def test_checkは_スコープが分からなくても_作り直しでXが返したスコープを見せる(env):
+    write_o2(env / "x_ads.json", scope=None, expires_at=int(NOW - 1))
+    out = x_ads.check(client=o2_client(Fake({**routes_for(A1), **routes_for(A2)})))
+    step = out["段"][2]
+    assert step["スコープ"] == "ads.read offline.access" and "アクセストークンの期限（UTC）" in step and no_o2_secret(out)

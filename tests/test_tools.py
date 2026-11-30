@@ -151,6 +151,7 @@ def test_変更する呼び出しをどこにも持たない():
 def test_鍵をこのフォルダに置いていない():
     root = config.ROOT
     # node_modules は README の手順で入れる Lighthouse の依存（鍵ではない設定ファイルの .yml を含む）なので見ない
+    # .github はテストを自動で回す設定（GitHub Actions のワークフロー。鍵ではない）なので見ない
     hits = [p for p in root.rglob("*") if ".venv" not in p.parts and "node_modules" not in p.parts
-            and p.suffix in (".yaml", ".yml") or p.name == "oauth_client.json"]
+            and ".github" not in p.parts and p.suffix in (".yaml", ".yml") or p.name == "oauth_client.json"]
     assert hits == []

@@ -365,3 +365,67 @@ def test_端末のdiscoverは_ベースアカウントの下の広告アカウ�
             return
         assert res["line"] == f"{ly.ENV_ALLOWED}=search:{S1}"
         assert REFRESH not in capsys.readouterr().out
+
+
+# ---------------- トークンの発行の送り方と、API の版（2026-11-30 の告知に合わせて） ----------------
+
+def test_トークンの発行はGETでもURLに引数を付けたPOSTでも送らない(env):
+    # 2027-03-31 から GET は 405、URL に引数のある POST は 400（announcement/261126.html）
+    c, fake = client({})
+    with pytest.raises(ValueError, match="送らない"):
+        c.guard("GET", ly.TOKEN_URL)
+    for bad in (ly.TOKEN_URL + "?grant_type=refresh_token&refresh_token=x", ly.TOKEN_URL + "?", ly.TOKEN_URL + "/",
+                ly.TOKEN_URL + "#x", ly.TOKEN_URL.replace("https://", "http://")):
+        with pytest.raises(ValueError):
+            c.guard("POST", bad)
+    assert fake.calls == []
+
+
+def test_トークンの発行は_引数を全部本文に入れてクエリの無いPOSTで送る(env):
+    c, fake = client({})
+    assert c.access_token() == ACCESS
+    method, url, headers, body = fake.calls[0]
+    parts = urllib.parse.urlsplit(url)
+    assert method == "POST" and url == ly.TOKEN_URL and parts.query == "" and parts.fragment == ""
+    assert headers["Content-Type"] == "application/x-www-form-urlencoded"
+    form = urllib.parse.parse_qs(body.decode(), strict_parsing=True)
+    assert set(form) == {"grant_type", "client_id", "client_secret", "refresh_token"}
+    assert all(len(v) == 1 for v in form.values())
+    for s in (CLIENT_ID, CLIENT_SECRET, REFRESH, "grant_type"):
+        assert s not in url
+
+
+def test_APIの版は既定でv20_環境変数でv21に切り替えると_URLの版だけが変わる(env, monkeypatch):
+    assert ly.api_version() == "v20"
+    c20, f20 = client(report_routes(SEARCH_CSV, statuses=("COMPLETED",)))
+    out20 = ly.performance(f"search:{S1}", "2026-11-01", "2026-11-07", client=c20)
+    monkeypatch.setenv(ly.ENV_API_VERSION, "v21")
+    assert ly.api_version() == "v21"
+    c21, f21 = client(report_routes(SEARCH_CSV, statuses=("COMPLETED",)))
+    out21 = ly.performance(f"search:{S1}", "2026-11-01", "2026-11-07", client=c21)
+    calls20, calls21 = f20.api_calls(), f21.api_calls()
+    assert all("/api/v21/" in u for _, u, _, _ in calls21) and not any("/api/v20/" in u for _, u, _, _ in calls21)
+    assert [u.replace("/api/v21/", "/api/v20/") for _, u, _, _ in calls21] == [u for _, u, _, _ in calls20]
+    assert [b for _, _, _, b in calls21] == [b for _, _, _, b in calls20]  # 本文・項目名は同じものを送る
+    assert out21["合計"] == out20["合計"]
+    assert f21.calls[0][1] == ly.TOKEN_URL  # トークンの発行の URL には版が無い
+
+
+def test_v21でもディスプレイと一覧の操作が守りを通る(env, monkeypatch):
+    monkeypatch.setenv(ly.ENV_API_VERSION, "v21")
+    c, fake = client({"display:AccountService/get": ok([{"operationSucceeded": True, "account": {
+        "accountId": int(D1), "accountName": "架空 D", "accountStatus": "SERVING"}}]),
+        "search:AccountService/get": ok([])})
+    ly.list_accounts(client=c)
+    assert {u for _, u, _, _ in fake.api_calls()} == {"https://ads-search.yahooapis.jp/api/v21/AccountService/get",
+                                                     "https://ads-display.yahooapis.jp/api/v21/AccountService/get"}
+    for op in ly.OPERATIONS:
+        c.guard("POST", c.url("display", op))
+        c.guard("POST", c.url("search", op))
+
+
+@pytest.mark.parametrize("bad", ["21", "v2", "v021", "V21", "v21?x=1", "v21/../v20", "latest"])
+def test_APIの版の書き方が違えば_呼ぶ前に断る(env, monkeypatch, bad):
+    monkeypatch.setenv(ly.ENV_API_VERSION, bad)
+    with pytest.raises(ValueError, match=ly.ENV_API_VERSION):
+        ly.api_version()

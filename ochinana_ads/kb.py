@@ -116,6 +116,121 @@ def media_dir(key: str) -> Optional[Path]:
     return Path(raw).parent / MEDIA[key] if raw else None
 
 
+# ---------------- 英語版（ADS_LANG=en のときだけ使う） ----------------
+# 英語版は 媒体仕様メモ_en/<日本語版と同じ並び・同じファイル名>（例 媒体仕様メモ_en/Google広告の基礎/90_核となる理解.md）に置く。
+# どれを訳し終えたかは 媒体仕様メモ_en/_manifest.json の files["<媒体のフォルダ>/<相対の場所>"]["complete"] で決まる。
+# complete が true のファイルだけを英語版として読み、ほか（訳しかけ・manifest に無い・manifest が無い）は日本語を返して
+# 「未訳」の印を付ける。ファイル単位で見る。manifest は更新時刻と大きさが変わったら読み直す（訳は後から増える前提）。
+# 場所は ADS_KB_DIR_EN（媒体仕様メモ_en にあたるフォルダ）で変えられる。無ければ ADS_KB_DIR の 1 つ上のフォルダ名に _en を足す。
+ENV_KB_DIR_EN = "ADS_KB_DIR_EN"
+MANIFEST = "_manifest.json"
+_manifest_cache: Dict[str, Tuple[int, int, frozenset]] = {}
+
+
+_JA_ONLY: "contextvars.ContextVar[bool]" = contextvars.ContextVar("kb_ja_only", default=False)
+
+
+def _lang_en() -> bool:
+    from . import i18n  # 循環を避けて、ここで読む
+
+    return i18n.is_en() and not _JA_ONLY.get()
+
+
+@contextmanager
+def japanese_only():
+    """この中だけ、en でも日本語の元を読む（英語版の見出しでは、見出しで読む道具〔kb_kata の状態など〕が読めないとき）。"""
+    token = _JA_ONLY.set(True)
+    try:
+        yield
+    finally:
+        _JA_ONLY.reset(token)
+
+
+def en_root() -> Optional[Path]:
+    """英語版の知識ベースの根（媒体仕様メモ_en にあたるフォルダ。あるかどうかは見ない）。"""
+    own = os.environ.get(ENV_KB_DIR_EN)
+    if own:
+        return Path(own)
+    ja = media_dir("google")
+    return ja.parent.with_name(ja.parent.name + "_en") if ja is not None else None
+
+
+def en_dir(key: str) -> Optional[Path]:
+    """その媒体の英語版のフォルダ（あるかどうかは見ない）。"""
+    root = en_root()
+    return root / MEDIA[key] if root is not None else None
+
+
+def en_complete() -> frozenset:
+    """manifest で訳し終えた（complete が true の）ファイルの名前（「媒体のフォルダ/相対の場所」）。読めなければ空。"""
+    root = en_root()
+    p = root / MANIFEST if root is not None else None
+    if p is None or not p.is_file():
+        return frozenset()
+    st = p.stat()
+    hit = _manifest_cache.get(str(p))
+    if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+        return hit[2]
+    try:
+        files = json.loads(p.read_text(encoding="utf-8")).get("files") or {}
+        done = frozenset(str(k) for k, v in files.items() if isinstance(v, dict) and v.get("complete") is True)
+    except (ValueError, AttributeError):
+        done = frozenset()  # 壊れた manifest は「どれも訳していない」とみなす（日本語を返す）
+    _manifest_cache[str(p)] = (st.st_mtime_ns, st.st_size, done)
+    return done
+
+
+def _manifest_key(rel: str, key: str) -> str:
+    rel = Path(rel).as_posix()
+    return rel[3:] if rel.startswith("../") else f"{MEDIA[key]}/{rel}"
+
+
+def en_file(rel: str, key: Optional[str] = None) -> Optional[Path]:
+    """日本語のファイル（kb_dir からの相対の場所）に当たる、訳し終えた英語版。無ければ None。"""
+    root = en_root()
+    if root is None:
+        return None
+    k = _manifest_key(rel, key or _MEDIA.get())
+    if k not in en_complete():
+        return None
+    p = root / k
+    return p if p.is_file() else None
+
+
+def translation_status(files: Iterable[str], media: str = "") -> dict:
+    """返したファイルのうち、英語版を読んだものと、日本語のまま（未訳）のもの。en のときに道具の返り値へ添える。"""
+    try:
+        key = media_key(media)
+    except KBError:
+        return {}
+    en, ja = [], []
+    for f in dict.fromkeys(x for x in files if isinstance(x, str) and (x.endswith((".md", ".csv", ".jsonl")))):
+        (en if not _JA_ONLY.get() and en_file(f, key) else ja).append(f)
+    out: Dict[str, Any] = {}
+    if en:
+        out["English"] = en
+    if ja:
+        out["Japanese, not translated yet"] = ja
+    if out:
+        out["English folder"] = str(en_dir(key)) if en_dir(key) else None
+        out["How it is chosen"] = (f"A file is read in English only when {MANIFEST} marks it complete; otherwise the Japanese "
+                                   "original is returned.")
+        out["Basis"] = ("The knowledge base was built from checks in Japan (Japanese help pages and the Japanese ad screens). "
+                        "Rules, labels and limits can differ in your country.")
+    return out
+
+
+class _KBDir(type(Path())):
+    """en のときの kb_dir()。機械用の表（rules.csv・quiz.jsonl）を、英語版があればそちらへ向ける。"""
+
+    def __truediv__(self, name):
+        if name in ("rules.csv", "quiz.jsonl"):
+            p = en_file(str(name))
+            if p is not None:
+                return p
+        return Path(super().__truediv__(name))
+
+
 def media_list() -> List[dict]:
     """引ける媒体の一覧（フォルダがあるか、メモの数）。"""
     out = []
@@ -143,7 +258,7 @@ def kb_dir() -> Path:
     if not p.is_dir():
         where = ENV_KB_DIR if key == "google" else f"{ENV_KB_DIR}_{key.upper()}（無ければ {ENV_KB_DIR} と同じ階層の {MEDIA[key]}）"
         raise KBError(f"{MEDIA_LABEL[key]}の知識ベースのフォルダが見つからない: {p}（環境変数 {where} で場所を指す）")
-    return p
+    return _KBDir(p) if _lang_en() else p
 
 
 def _kind(rel: Path, upper: bool) -> str:
@@ -193,6 +308,12 @@ def list_files(folder: Optional[Path] = None) -> List[dict]:
     for p in (sorted(folder.parent.glob("*.md")) if _MEDIA.get() == "google" else []):  # 1 つ上の *.md は Google の横断メモ
         if not p.name.startswith((".", "_")):
             out.append({"path": p, "rel": f"../{p.name}", "kind": "知識メモ", "upper": True})
+    if _lang_en():  # 英語版があるファイルは英語版を読む（場所 rel・種類・番号は日本語のファイルのまま）
+        for e in out:
+            en = en_file(e["rel"])
+            e["lang"] = "en" if en else "ja"
+            if en:
+                e["path"] = en
     return out
 
 
@@ -243,7 +364,26 @@ def _evidence(text: str) -> List[str]:
     return found
 
 
-def parse(path: Path, rel: str, kind: str, upper: bool) -> dict:
+_DATE_EN = re.compile(r"(?i)(checked|verified|written|created|updated)(?: on| date)?\s*[:：]\s*(\d{4}-\d{2}-\d{2})")
+
+
+def _ja_name(h: str) -> str:
+    """英語版の表の列の名前（Mark、Evidence type など）を、道具が読む日本語の名前に戻す。当たらなければそのまま。"""
+    from . import i18n
+
+    rev = getattr(_ja_name, "_rev", None)
+    if rev is None:
+        rev = {}
+        for ja, en in i18n.KEYS.items():
+            rev.setdefault(en.casefold(), ja)
+        for en, ja in (("mark", "印"), ("checked on", "確認日"), ("check date", "確認日"), ("source reference", "出典"),
+                       ("media", "媒体"), ("factors", "要因"), ("can/cannot", "できる／できない"), ("evidence", "根拠")):
+            rev.setdefault(en, ja)  # 訳す係が使いそうな別の言い方
+        _ja_name._rev = rev
+    return rev.get(h.strip().casefold(), h)
+
+
+def parse(path: Path, rel: str, kind: str, upper: bool, en: bool = False) -> dict:
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
     title, date, summary = "", None, ""
@@ -251,7 +391,7 @@ def parse(path: Path, rel: str, kind: str, upper: bool) -> dict:
     for ln in lines[:25]:
         if not title and ln.startswith("# "):
             title = ln[2:].strip()
-        m = _DATE.search(ln)
+        m = _DATE.search(ln) or (_DATE_EN.search(ln) if en else None)
         if m and not date:
             date = m.group(2)
         b = re.match(r"^-\s*([^:：]{1,10})[:：]\s*(.+)$", ln)
@@ -288,7 +428,7 @@ def parse(path: Path, rel: str, kind: str, upper: bool) -> dict:
         if ln.lstrip().startswith("|"):
             if header is None and i + 1 < len(lines) and _SEP.match(lines[i + 1].strip()):
                 header = []
-                for h in _split_row(ln):  # 同じ名前の列（92 の 2-11 の「裁定」が 2 つ など）は 2 つ目以降に番号を付ける
+                for h in (_ja_name(x) if en else x for x in _split_row(ln)):  # 同じ名前の列（92 の 2-11 の「裁定」が 2 つ など）は 2 つ目以降に番号を付ける
                     name, n = h, 2
                     while name in header:
                         name, n = f"{h}（{n}）", n + 1
@@ -336,9 +476,12 @@ def load(entry: dict) -> dict:
     key = str(p)
     hit = _cache.get(key)
     if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
-        return hit[2]
-    doc = parse(p, entry["rel"], entry["kind"], entry["upper"])
-    _cache[key] = (st.st_mtime_ns, st.st_size, doc)
+        doc = hit[2]
+    else:
+        doc = parse(p, entry["rel"], entry["kind"], entry["upper"], en=entry.get("lang") == "en")
+        _cache[key] = (st.st_mtime_ns, st.st_size, doc)
+    if "lang" in entry:  # en のときだけ。キャッシュの中身は変えずに、印を付けた写しを返す
+        return {**doc, "lang": entry["lang"]}
     return doc
 
 
@@ -450,6 +593,8 @@ def _where(doc: dict, unit: Optional[dict] = None) -> dict:
     if unit is not None:
         w["節"] = unit["section"]
         w["行"] = unit["line"]
+    if "lang" in doc:  # en のときだけ（英語版を読んだか、日本語のままか）
+        w["言語"] = "英語" if doc["lang"] == "en" else "日本語（未訳）"
     return w
 
 
@@ -824,6 +969,8 @@ def rule_csv_rows(folder: Optional[Path] = None) -> Optional[List[dict]]:
         return hit[2]
     with p.open(encoding="utf-8", newline="") as f:
         reader = csv.DictReader(f)
+        if _lang_en() and reader.fieldnames:  # 英語版の列の名前（Mark など）でも読めるように
+            reader.fieldnames = [c if c in RULE_COLUMNS else _ja_name(c) for c in reader.fieldnames]
         missing = [c for c in RULE_COLUMNS if c not in (reader.fieldnames or [])]
         if missing:
             raise KBError(f"{RULES_CSV} の列が足りない: {', '.join(missing)}")

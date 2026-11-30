@@ -4,11 +4,19 @@
 - 呼ぶのは GET だけ。呼んでよい道は PATH_PATTERN の 9 つの形に絞る（版 12 の、広告アカウント・役割・支払い方法・
   キャンペーン・広告グループ・広告の一覧と、同期の統計・期間に動いた対象）。ほかの道は組み立てる前に断る。
   非同期の統計（POST stats/jobs/accounts/:account_id）は作っていない（判断待ち）。
-- 鍵は 4 つの値（consumer key・consumer secret・access token・access token secret）を持つ JSON のファイル。
-  環境変数 ADS_X_CREDENTIALS_FILE にはファイルの場所だけを入れる。中身は呼ぶ直前にだけ読み、
-  OAuth 1.0a の署名を作って Authorization ヘッダーで送る。返り値・例外の文・CSV・URL には出さない。
+- 鍵は JSON のファイル 1 つ。環境変数 ADS_X_CREDENTIALS_FILE にはファイルの場所だけを入れる。中身は呼ぶ直前にだけ読み、
+  返り値・例外の文・CSV・URL には出さない。形は 2 つ（read_credentials が見分ける）:
+  ① OAuth 1.0a: 4 つの値（consumer key・consumer secret・access token・access token secret）。要求ごとに署名を作って送る。
+  ② OAuth 2.0: access_token（と、あれば refresh_token・client_id・client_secret・expires_at・scope）。
+     `Authorization: Bearer <access_token>` で送る。consumer key・consumer secret・access token secret のどれかがあれば ① とみる。
 - 共通の GetClient の auth_header は鍵 1 つだけを受ける形で、URL と引数ごとに作る OAuth 1.0a の署名を作れない。
-  だから GetClient を継承し、get だけを差し替えた（外へ出る口は base.http_get のまま。GET に固定）。
+  だから GetClient を継承し、get だけを差し替えた（Ads API への口は base.http_get のまま。GET に固定）。
+- OAuth 2.0 のアクセストークンは 2 時間で切れるので、更新トークンで作り直す（XAdsClient._refresh）。そのための POST は、
+  トークンの発行の決まった URL（TOKEN_URL）だけに許す形（guard_token_url。Ads API には POST を送らない）。
+  送り口は _post_token の 1 つだけ（2026-11-30 に入れた。LINEヤフー・Microsoft のトークンの発行と同じ作り）。
+  値は本文（x-www-form-urlencoded）に入れ、URL にクエリを付けない。鍵は返り値・エラーの文・記録に出さない。
+  更新トークンは 1 回限りで、作り直すたびに新しいものが返るので、鍵のファイルの access_token・refresh_token・
+  expires_at・scope だけを書き換えて保存する（ほかの項目はそのまま。権限は 600。connectors/microsoft.py と同じ作り）。
 - 読んでよい広告アカウントは環境変数 ADS_ALLOWED_X_ACCOUNT_IDS（カンマ区切り）。リストに無い ID は API を呼ぶ前に断る。
   ID はコードに書かない。
 
@@ -26,7 +34,20 @@
   アプリのアクセストークンは、アプリの持ち主のアカウントで使える（1 人で使うなら 3-legged は要らない）。
   トークンは期限が無い（作り直すか取り消すまで）。/x-ads-api/fundamentals/making-authenticated-requests ・
   /x-ads-api/fundamentals/accessing-ads-accounts
-- 署名の作り方と例: /fundamentals/authentication/oauth-1-0a/creating-a-signature（例の署名 Ls93hJiZbQ3akF3HF3x1Bz8/zU4= を
+- OAuth 2.0（2026-11-30 に WebFetch で本文を読んだ）: /fundamentals/authentication/oauth-2-0/oauth-1-0a-token-exchange に、
+  X は OAuth 1.0a の利用者の認証を終える、アプリは 2027-01-31 までに OAuth 2.0 へ移る、その後は 1.0a の署名の要求は通らない、
+  ads-api.x.com を含む Ads API は OAuth 2.0 の利用者のトークンを受ける、Ads API も署名の代わりに Bearer を送る、とある。
+  権限の対応は「Ads read」→ ads.read、「Ads read and write」→ ads.read と ads.write。アクセストークンは 2 時間
+  （expires_in は秒）、更新トークンは約 6 か月で 1 回限り（更新のたびに新しいものが返り、送った古いものは効かなくなる）。
+  トークンの発行は POST https://api.x.com/2/oauth2/token（x-www-form-urlencoded、grant_type=refresh_token）。
+  confidential のアプリは Authorization: Basic、public のアプリは本文に client_id。
+  /x-ads-api/mcp に、ads.read は読む道具と分析の道具、ads.write は作る・変える道具、ads.write を省けば読むだけ、
+  offline.access を入れないと約 2 時間で切れて更新できない、PKCE は S256、X は（アプリ×利用者）ごとに生きた承認を 1 つだけ持ち、
+  別の道具でサインインすると前の道具のトークンが取り消される、とある。
+  /fundamentals/authentication/oauth-2-0/authorization-code には、offline.access で更新トークンが出る、PKCE の
+  code_challenge_method は S256 か plain、とある（この頁のスコープの表に ads.read・ads.write は無い）。
+  食い違い: /x-ads-api/fundamentals/making-authenticated-requests はまだ OAuth 1.0a だけを書く（OAuth 2.0 に触れない）。
+- 署名の作り方と例:/fundamentals/authentication/oauth-1-0a/creating-a-signature（例の署名 Ls93hJiZbQ3akF3HF3x1Bz8/zU4= を
   テストで再現した）。ヘッダーの形: /fundamentals/authentication/oauth-1-0a/authorizing-a-request
   （この頁の例の署名 tnnArxj06cWHq44gCs1OSKk/jLY= は、別の頁の基の文字列と合わない。古い URL の例の名残とみて、テストには使わない）。
 - アプリの権限（OAuth 1.0a）は Read only・Read and write・Read, write, and DMs の 3 つ（/fundamentals/developer-apps）。
@@ -68,6 +89,9 @@
   売上（sale_amount）の単位も記載が無いので、出していない。
 - active_entities の上限の分類（同期の統計と同じ枠か）。
 - Read only のアプリの権限で Ads API の GET が通るか。
+- ads.read のトークンで、この部品が呼ぶ 9 つの道（accounts・stats など）がどれも読めるか。公式は「Ads API は OAuth 2.0 の
+  トークンを受ける」「ads.read は読む道具と分析の道具」と書くが、REST の端点ごとの必要なスコープの一覧は見当たらない。
+- X のトークンの応答の scope の形（OAuth 2.0 のふつうの形の、空白区切りの文字列とみて読む）。
 """
 from __future__ import annotations
 
@@ -79,8 +103,11 @@ import math
 import os
 import re
 import secrets as _secrets
+import tempfile
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -88,11 +115,15 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from .base import (FORBIDDEN_PARAMS, Allowlist, Connector, ConnectorError, Fetch, GetClient, Secret, http_get,
                    not_ready, register, scrub)
+from . import base as _base
 
 ENV_CRED_FILE = "ADS_X_CREDENTIALS_FILE"
 ENV_ALLOWED = "ADS_ALLOWED_X_ACCOUNT_IDS"
 BASE = "https://ads-api.x.com"
 VERSION = "12"
+TOKEN_URL = "https://api.x.com/2/oauth2/token"  # OAuth 2.0 のトークンの発行（更新）。POST を送ってよいのはここだけ
+TOKEN_MARGIN = 300       # 切れる 5 分前には作り直す（秒）
+READ_SCOPES = ("ads.read", "offline.access")  # 勧めるスコープ（読むだけ＋更新）
 _ID = r"[0-9A-Za-z]{1,32}"
 # 呼んでよい道はこの形だけ（GET）。ほかの道は URL を組み立てる前に断る
 PATH_PATTERN = (rf"/{VERSION}/accounts"
@@ -158,14 +189,17 @@ def normalize_account_id(v: str) -> str:
 
 
 SECRET = Secret(ENV_CRED_FILE, "X の広告の",
-                "X の開発者コンソール（console.x.com）のアプリの「Keys and tokens」にある 4 つの値（API Key・API Key Secret・"
-                "Access Token・Access Token Secret）を JSON で書いたファイルを、この道具のフォルダの外に作り、chmod 600 にする")
+                "鍵の JSON のファイルを、この道具のフォルダの外に作り、chmod 600 にする。勧めるのは OAuth 2.0（スコープ ads.read と "
+                "offline.access だけ）の access_token・refresh_token・client_id（confidential のアプリなら client_secret も）。"
+                "OAuth 1.0a なら、開発者コンソール（console.x.com）のアプリの「Keys and tokens」の 4 つの値（API Key・API Key Secret・"
+                "Access Token・Access Token Secret）。OAuth 1.0a は 2027-01-31 で使えなくなる")
 ALLOW = Allowlist(ENV_ALLOWED, "X の広告の", normalize_account_id, "ochinana-ads-connect check --media x")
 
 SETUP = ("①X の開発者のアカウント（console.x.com）を作り、アプリを作る ②アプリごとに「Ads API Access Form」で Ads API を申し込む"
-         "（審査は最大 3 営業日。区分は Standard Access。読むだけの区分は無いので、道具の側で GET だけにしている） "
-         "③承認のあと、アプリの Access Token と Secret を作り直す（読むだけにするなら、その広告アカウントで Campaign analyst の役割の"
-         "ユーザーのトークンにする） ④4 つの値を JSON で書いたファイルをこの道具のフォルダの外に置き、chmod 600 にする "
+         "（審査は最大 3 営業日。区分は Standard Access。申し込みに読むだけの区分は無いので、道具の側で GET だけにしている） "
+         "③承認のあと、トークンを作る（勧めるのは OAuth 2.0。スコープを ads.read と offline.access だけにすると、鍵の側でも"
+         "読むだけになる。OAuth 1.0a は 2027-01-31 で使えなくなる。1.0a なら Access Token と Secret を作り直し、その広告アカウントで "
+         "Campaign analyst の役割のユーザーのトークンにする） ④鍵を JSON で書いたファイルをこの道具のフォルダの外に置き、chmod 600 にする "
          f"⑤その場所を {ENV_CRED_FILE} に入れる ⑥許可リスト（{ENV_ALLOWED}）。手順は README の「X の広告を読む」")
 
 
@@ -190,8 +224,29 @@ CRED_KEYS = {
 }
 
 
-def read_credentials() -> Credentials:
-    """呼ぶ直前にだけ読む。値はどこにも書かない。足りないときは、足りない項目の名前だけを返す。"""
+@dataclass(frozen=True)
+class OAuth2Credentials:
+    """OAuth 2.0 の値。repr には出さない。expires_at は切れる時刻（UNIX 秒。分からなければ None）。"""
+
+    access_token: str = field(repr=False)
+    refresh_token: str = field(default="", repr=False)
+    client_id: str = field(default="", repr=False)
+    client_secret: str = field(default="", repr=False)
+    expires_at: Optional[float] = None
+    scope: Tuple[str, ...] = ()
+
+    def values(self) -> Tuple[str, ...]:
+        return tuple(v for v in (self.access_token, self.refresh_token, self.client_id, self.client_secret) if v)
+
+    def can_refresh(self) -> bool:
+        return bool(self.refresh_token and self.client_id)
+
+
+OAUTH1_ONLY = ("consumer_key", "api_key", "consumer_secret", "api_key_secret", "api_secret", "access_token_secret")
+OAUTH2_STR_KEYS = ("access_token", "refresh_token", "client_id", "client_secret")
+
+
+def _load_json() -> dict:
     st = SECRET.status()
     if st.get("ファイル") != "ある":
         raise XAdsError("X の広告の鍵のファイルが無い。" + st.get("直し方", ""))
@@ -201,7 +256,48 @@ def read_credentials() -> Credentials:
     except ValueError:
         raise XAdsError("鍵のファイルの JSON が読めない（中身は表示しない）。形は README の「X の広告を読む」") from None
     if not isinstance(data, dict):
-        raise XAdsError("鍵のファイルの JSON の形が違う（中身は表示しない）。4 つの値を 1 つの {…} に書く")
+        raise XAdsError("鍵のファイルの JSON の形が違う（中身は表示しない）。値を 1 つの {…} に書く")
+    return data
+
+
+def parse_scope(v) -> Tuple[str, ...]:
+    """スコープを空白区切りの文字列か配列から読む（並びは保つ。重なりは除く）。"""
+    items = v.split() if isinstance(v, str) else [str(x) for x in v] if isinstance(v, list) else []
+    return tuple(dict.fromkeys(x.strip() for x in items if str(x).strip()))
+
+
+def _read_oauth2(data: dict) -> OAuth2Credentials:
+    got: Dict[str, str] = {}
+    for k in OAUTH2_STR_KEYS:
+        v = data.get(k)
+        if v is None or (isinstance(v, str) and not v.strip()):
+            continue
+        if not isinstance(v, str):
+            raise XAdsError(f"鍵のファイルの {k} は文字列にする（中身は表示しない）")
+        v = v.strip()
+        if any(c.isspace() for c in v):
+            raise XAdsError(f"鍵のファイルの {k} に空白が入っている（中身は表示しない）")
+        got[k] = v
+    if "access_token" not in got and not ("refresh_token" in got and "client_id" in got):
+        raise XAdsError("鍵のファイルに access_token が無い（OAuth 2.0 なら access_token、更新するなら refresh_token と "
+                        "client_id も。中身は表示しない）")
+    exp = data.get("expires_at")
+    try:
+        expires_at = float(exp) if exp not in (None, "") else None
+    except (TypeError, ValueError):
+        raise XAdsError("鍵のファイルの expires_at は数（UNIX 秒）にする") from None
+    return OAuth2Credentials(access_token=got.get("access_token", ""), refresh_token=got.get("refresh_token", ""),
+                             client_id=got.get("client_id", ""), client_secret=got.get("client_secret", ""),
+                             expires_at=expires_at, scope=parse_scope(data.get("scope")))
+
+
+def read_credentials():
+    """呼ぶ直前にだけ読む。値はどこにも書かない。足りないときは、足りない項目の名前だけを返す。
+    consumer key・consumer secret・access token secret のどれかがあれば OAuth 1.0a（Credentials）、
+    無くて access_token（か refresh_token と client_id）があれば OAuth 2.0（OAuth2Credentials）。"""
+    data = _load_json()
+    if not any(isinstance(data.get(k), str) and data[k].strip() for k in OAUTH1_ONLY):
+        return _read_oauth2(data)
     got: Dict[str, str] = {}
     missing = []
     for name, keys in CRED_KEYS.items():
@@ -218,7 +314,28 @@ def read_credentials() -> Credentials:
     return Credentials(**got)
 
 
-def _scrub_all(text: str, creds: Optional[Credentials]) -> str:
+def save_tokens(updates: Dict[str, object]) -> None:
+    """新しいトークンを、同じファイルの決まった項目（access_token・refresh_token・expires_at・scope）だけ書き換えて保存する。
+    ほかの項目はそのまま。一時ファイルに書いてから置き換える（権限は 600）。"""
+    allowed = {"access_token", "refresh_token", "expires_at", "scope"}
+    bad = set(updates) - allowed
+    if bad:
+        raise ValueError("書き換えてよい項目ではない: " + "・".join(sorted(bad)))
+    path = Path(os.environ[ENV_CRED_FILE]).expanduser()
+    info = json.loads(path.read_text(encoding="utf-8"))
+    info.update(updates)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".ochinana-ads-", suffix=".tmp")
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(info, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def _scrub_all(text: str, creds) -> str:
     if creds:
         for v in creds.values():
             text = scrub(text, v)
@@ -282,6 +399,11 @@ STATUS_HINTS = {
     404: "対象が見つからない。広告アカウントの ID を確かめる",
     408: "時間切れ。時間をおいて呼ぶ",
 }
+OAUTH2_HINTS = {
+    401: ("OAuth 2.0 のアクセストークンが切れたか、取り消された。アクセストークンは 2 時間で切れる。鍵のファイルに refresh_token と "
+          "client_id があれば道具が作り直す。別の道具（公式の X Ads MCP など）で同じアプリにサインインすると、前のトークンは取り消される"),
+    403: "この広告アカウントを読む権限が無いか、トークンのスコープに ads.read が無い。ads.read と offline.access で取り直す",
+}
 
 
 def _reset_text(headers: Dict[str, str]) -> str:
@@ -305,27 +427,58 @@ def explain_error(data: object, status: int, headers: Dict[str, str], creds: Opt
     elif status == 503:
         ra = headers.get("retry-after")
         hint = f"X 側が混んでいる。{ra} 秒より後に呼ぶ（公式の決まり）" if ra else "X 側が混んでいる。時間をおいて呼ぶ"
+    elif isinstance(creds, OAuth2Credentials) and (status == 401 or code == "UNAUTHORIZED_ACCESS"):
+        hint = OAUTH2_HINTS[401]
+    elif isinstance(creds, OAuth2Credentials) and status == 403 and code not in CODE_HINTS:
+        hint = OAUTH2_HINTS[403]
     else:
         hint = CODE_HINTS.get(code) or STATUS_HINTS.get(status) or ("X 側の一時的な失敗。時間をおいて呼ぶ" if status >= 500 else "")
-    head = f"X の広告の API のエラー（HTTP {status}" + (f"、{code}" if code else "") + "）"
+    head =f"X の広告の API のエラー（HTTP {status}" + (f"、{code}" if code else "") + "）"
     return (head + (f": {msg}" if msg else "") + (f"（引数 {_scrub_all(str(param), creds)[:40]}）" if param else "")
             + (f" 直し方: {hint}" if hint else ""))
 
 
 # ---------------- GET だけの呼び出し ----------------
 
+TokenSend = Callable[[str, Dict[str, str], bytes], Tuple[int, Dict[str, str], bytes]]
+
+
+def guard_token_url(url: str) -> None:
+    """トークンの発行の POST の守り。決まった URL（TOKEN_URL）と完全に一致しなければ、送らずに断る。"""
+    if url != TOKEN_URL or urllib.parse.urlsplit(url).query:
+        raise ValueError(f"POST を送ってよい URL ではないので送らない: {url}")
+
+
+def _post_token(url: str, headers: Dict[str, str], body: bytes) -> Tuple[int, Dict[str, str], bytes]:
+    """既定の送り口。この部品で POST を送るのはここだけで、送る先は TOKEN_URL だけ（Ads API には送らない）。
+    値は本文に入れて送り、URL にクエリを付けない。応答は _refresh に返し、利用者には鍵を消した文だけを見せる。
+    テストでは token_send を差し替えて、作り直しの流れを確かめる。"""
+    guard_token_url(url)
+    req = urllib.request.Request(url, data=body, headers={"User-Agent": _base.USER_AGENT, **headers}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as res:  # noqa: S310  送る先は guard_token_url で決まった URL だけ
+            return res.status, {k.lower(): v for k, v in res.headers.items()}, res.read()
+    except urllib.error.HTTPError as ex:
+        return ex.code, {k.lower(): v for k, v in (ex.headers or {}).items()}, ex.read() or b""
+
+
 class XAdsClient(GetClient):
-    """共通の GetClient の守り（GET だけ・道の形・鍵を URL に付けない）に、要求ごとの OAuth 1.0a の署名を足したもの。
-    get だけを差し替えた（auth_header は鍵 1 つしか受けず、URL ごとの署名を作れないため）。
-    fetch・sleep・now・nonce はテストで差し替える。"""
+    """共通の GetClient の守り（GET だけ・道の形・鍵を URL に付けない）に、要求ごとの認証を足したもの。
+    OAuth 1.0a なら要求ごとの署名、OAuth 2.0 なら Bearer。get だけを差し替えた（auth_header は鍵 1 つしか受けず、
+    URL ごとの署名を作れないため）。OAuth 2.0 の作り直しだけ、TOKEN_URL に送る（_refresh → guard_token_url → token_send）。
+    fetch・sleep・now・nonce・token_send はテストで差し替える。"""
 
     def __init__(self, fetch: Optional[Fetch] = None, sleep: Callable[[float], None] = time.sleep,
-                 now: Callable[[], float] = time.time, nonce: Callable[[], str] = make_nonce):
+                 now: Callable[[], float] = time.time, nonce: Callable[[], str] = make_nonce,
+                 token_send: Optional[TokenSend] = None):
         super().__init__(BASE, SECRET, XAdsError, fetch=fetch or http_get, sleep=sleep, path_pattern=PATH_PATTERN)
         self.now = now
         self.nonce = nonce
+        self.token_send = token_send or _post_token
         self.calls = 0
         self.stats_calls = 0
+        self.refreshed = 0
+        self.mode = ""
         self.rate: Dict[str, float] = {}
         self.accounts: Dict[str, dict] = {}
 
@@ -363,18 +516,92 @@ class XAdsClient(GetClient):
             return left + 1 if 0 < left <= 60 else 0.0
         return 0.0
 
+    def _refresh(self, creds: OAuth2Credentials) -> OAuth2Credentials:
+        """更新トークンで、アクセストークンを作り直す。新しい値は鍵のファイルの決まった項目にだけ書く（save_tokens）。"""
+        if not creds.can_refresh():
+            raise XAdsError("OAuth 2.0 のアクセストークンが切れているか無いが、鍵のファイルに refresh_token と client_id が無いので"
+                            "作り直せない。スコープに offline.access を入れてトークンを取り直し、refresh_token と client_id も書く")
+        if self.refreshed >= 2:
+            raise XAdsError("トークンを作り直しても通らなかった（2 回で止めた）。スコープに ads.read があるか、広告アカウントの役割を確かめる")
+        guard_token_url(TOKEN_URL)
+        headers = {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}
+        if creds.client_secret:  # confidential のアプリは Basic、public のアプリは本文の client_id だけ（公式）
+            pair = f"{creds.client_id}:{creds.client_secret}".encode("utf-8")
+            headers["Authorization"] = "Basic " + base64.b64encode(pair).decode("ascii")
+        form = {"grant_type": "refresh_token", "refresh_token": creds.refresh_token, "client_id": creds.client_id}
+        try:
+            status, _, raw = self.token_send(TOKEN_URL, headers, urllib.parse.urlencode(form).encode("utf-8"))
+        except (ValueError, XAdsError):
+            raise
+        except Exception as ex:  # 通信の失敗。文には鍵を入れない
+            raise XAdsError(f"X のトークンの発行の口につながらなかった（{type(ex).__name__}）") from None
+        self.refreshed += 1
+        self.calls += 1
+        try:
+            data = json.loads((raw or b"").decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            data = {}
+        data = data if isinstance(data, dict) else {}
+        tok = data.get("access_token") if isinstance(data.get("access_token"), str) else ""
+        if status >= 400 or not tok:
+            err = _scrub_all(str(data.get("error") or ""), creds)[:60]
+            desc = _scrub_all(str(data.get("error_description") or ""), creds)
+            hint = ("更新トークンが使えない。更新トークンは 1 回限りで、使った古いものは効かない。約 6 か月で切れる。別の道具で同じアプリに"
+                    "サインインすると取り消される。ads.read と offline.access でトークンを取り直し、鍵のファイルを書き換える"
+                    if err in ("invalid_grant", "invalid_request") else "鍵のファイルの client_id・client_secret を確かめる")
+            raise XAdsError(f"X のトークンを作り直せなかった（HTTP {status}" + (f"、{err}" if err else "") + "）"
+                            + (f": {desc.splitlines()[0][:200]}" if desc else "") + f"。直し方: {hint}")
+        new_rt = data.get("refresh_token") if isinstance(data.get("refresh_token"), str) else ""
+        try:
+            ttl = float(data.get("expires_in") or 7200)
+        except (TypeError, ValueError):
+            ttl = 7200.0
+        scope = parse_scope(data.get("scope")) or creds.scope
+        updates: Dict[str, object] = {"access_token": tok, "expires_at": int(self.now() + ttl)}
+        if new_rt:
+            updates["refresh_token"] = new_rt
+        if scope:
+            updates["scope"] = " ".join(scope)
+        try:
+            save_tokens(updates)
+        except Exception as ex:  # 文には鍵を入れない
+            raise XAdsError(f"新しいトークンを鍵のファイルに保存できなかった（{type(ex).__name__}）。古い更新トークンはもう効かないので、"
+                            "OAuth 2.0 の手順でトークンを取り直す") from None
+        return OAuth2Credentials(access_token=tok, refresh_token=new_rt or creds.refresh_token, client_id=creds.client_id,
+                                 client_secret=creds.client_secret, expires_at=float(updates["expires_at"]), scope=scope)
+
+    def _oauth2(self, creds: OAuth2Credentials) -> OAuth2Credentials:
+        """切れている（か、切れる 5 分前）なら作り直す。切れる時刻が分からなければ、そのまま使い、401 のときに作り直す。"""
+        if not creds.access_token or (creds.expires_at is not None and self.now() >= creds.expires_at - TOKEN_MARGIN):
+            return self._refresh(creds)
+        return creds
+
     def get(self, path: str, params: Optional[Dict[str, object]] = None) -> dict:
         params = {k: str(v) for k, v in (params or {}).items()}
         url = self.url(path, params)
         creds = read_credentials()
-        header = oauth_header("GET", self.base_url + path, params.items(), creds, self.nonce(), int(self.now()))
-        self.calls += 1
+        if isinstance(creds, OAuth2Credentials):
+            self.mode = "OAuth 2.0"
+            creds = self._oauth2(creds)
+        else:
+            self.mode = "OAuth 1.0a"
         if path.startswith(f"/{VERSION}/stats/accounts/") and not path.endswith("/active_entities"):
             self.stats_calls += 1
-        try:
-            status, headers, body = self.fetch(url, {"Authorization": header, "Accept": "application/json"})
-        except Exception as ex:  # 通信の失敗。文には鍵を入れない
-            raise XAdsError(f"API につながらなかった（{type(ex).__name__}）") from None
+        for attempt in range(2):
+            if isinstance(creds, OAuth2Credentials):
+                header = "Bearer " + creds.access_token
+            else:
+                header = oauth_header("GET", self.base_url + path, params.items(), creds, self.nonce(), int(self.now()))
+            self.calls += 1
+            try:
+                status, headers, body = self.fetch(url, {"Authorization": header, "Accept": "application/json"})
+            except Exception as ex:  # 通信の失敗。文には鍵を入れない
+                raise XAdsError(f"API につながらなかった（{type(ex).__name__}）") from None
+            if (status == 401 and attempt == 0 and isinstance(creds, OAuth2Credentials) and creds.can_refresh()
+                    and self.refreshed == 0):
+                creds = self._refresh(creds)  # 取り消し・期限切れのときに 1 回だけ作り直して呼び直す
+                continue
+            break
         headers = {k.lower(): v for k, v in (headers or {}).items()}
         self._record(headers)
         try:
@@ -407,8 +634,9 @@ class XAdsClient(GetClient):
 
 
 def make_client(fetch: Optional[Fetch] = None, sleep: Callable[[float], None] = time.sleep,
-                now: Callable[[], float] = time.time, nonce: Callable[[], str] = make_nonce) -> XAdsClient:
-    return XAdsClient(fetch, sleep, now, nonce)
+                now: Callable[[], float] = time.time, nonce: Callable[[], str] = make_nonce,
+                token_send: Optional[TokenSend] = None) -> XAdsClient:
+    return XAdsClient(fetch, sleep, now, nonce, token_send)
 
 
 def _client(client: Optional[XAdsClient]) -> XAdsClient:
@@ -854,18 +1082,57 @@ def daily(account_id: str, start: str, end: str, level: str = "campaign", placem
 
 # ---------------- 接続の確かめ ----------------
 
+def _key_step(creds) -> dict:
+    """鍵の方式とスコープの注記（中身は出さない。スコープの名前は秘密ではないので出す）。"""
+    if not isinstance(creds, OAuth2Credentials):
+        return {"段": "3. 鍵のファイルの中身", "結果": "よい", "方式": "OAuth 1.0a", "項目": "4 つの値がある（中身は表示しない）",
+                "注記": ["OAuth 1.0a には読むだけの区分が無い（Ads API の申し込みの区分は読み書き）。道具は GET だけを呼ぶが、"
+                         "鍵の側でも読むだけにするなら、OAuth 2.0 のスコープ ads.read と offline.access だけのトークンに替える（勧める）",
+                         "X は OAuth 1.0a の利用者の認証を終える。アプリは 2027-01-31 までに OAuth 2.0 へ移り、その後は 1.0a の署名は通らない"
+                         "（公式の移行の頁）"]}
+    have = [k for k, v in (("access_token", creds.access_token), ("refresh_token", creds.refresh_token),
+                           ("client_id", creds.client_id), ("client_secret", creds.client_secret)) if v]
+    step = {"段": "3. 鍵のファイルの中身", "結果": "よい", "方式": "OAuth 2.0（Bearer）",
+            "項目": "・".join(have) + " がある（中身は表示しない）"}
+    notes = []
+    if creds.scope:
+        step["スコープ"] = " ".join(creds.scope)
+        if "ads.write" in creds.scope:
+            step["結果"] = "注意（止めない）"
+            notes.append("スコープに ads.write がある（書き込みもできるトークン）。道具は GET だけを呼ぶが、鍵の側でも読むだけにするなら、"
+                         "ads.read と offline.access だけでトークンを取り直す")
+        elif "ads.read" in creds.scope:
+            notes.append("スコープは ads.read で、ads.write が無い。鍵の側でも読むだけ")
+        else:
+            step["結果"] = "直す"
+            notes.append("スコープに ads.read が無い。ads.read と offline.access でトークンを取り直す")
+        if "offline.access" not in creds.scope:
+            notes.append("スコープに offline.access が無いので、アクセストークンは約 2 時間で切れて作り直せない")
+    else:
+        step["スコープ"] = "鍵のファイルに scope が無いので分からない（作り直したときに X が返した scope を書き足す）"
+    if not creds.can_refresh():
+        notes.append("refresh_token と client_id がそろっていないので、アクセストークン（2 時間）が切れたら作り直せない")
+    if creds.expires_at is not None:
+        step["アクセストークンの期限（UTC）"] = datetime.fromtimestamp(creds.expires_at, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    notes.append("更新トークンは約 6 か月で 1 回限り。別の道具（公式の X Ads MCP など）で同じアプリにサインインすると、"
+                 "この道具のトークンは取り消される。この道具専用のアプリにする")
+    step["注記"] = notes
+    return step
+
+
 def check(client: Optional[XAdsClient] = None) -> dict:
-    """check_connection の X の広告の部分。鍵のファイル → 許可リスト → 4 つの値 → 許可リストの各アカウント、の順に見る。"""
+    """check_connection の X の広告の部分。鍵のファイル → 許可リスト → 鍵の中身（方式とスコープ） → 許可リストの各アカウント、の順に見る。"""
     steps: List[dict] = []
     stop = not_ready(SECRET, ALLOW, steps, SETUP, "X の広告")
     if stop:
         return stop
     try:
-        read_credentials()
+        creds = read_credentials()
     except XAdsError as ex:
         steps.append({"段": "3. 鍵のファイルの中身", "結果": "直す", "理由": str(ex)})
         return {"段": steps, "結論": "X の広告の鍵のファイルの形が違う。段の理由を見る。"}
-    steps.append({"段": "3. 鍵のファイルの中身", "結果": "よい", "項目": "4 つの値がある（中身は表示しない）"})
+    key_step = _key_step(creds)
+    steps.append(key_step)
     c = _client(client)
     good, bad = [], []
     for aid in ALLOW.ids():
@@ -879,6 +1146,13 @@ def check(client: Optional[XAdsClient] = None) -> dict:
             good.append(row)
         except XAdsError as ex:
             bad.append({"ID": aid, "理由": str(ex)})
+    if isinstance(creds, OAuth2Credentials):  # 作り直しで X が返したスコープを書き足していれば、それを見せる
+        try:
+            after = read_credentials()
+        except XAdsError:
+            after = creds
+        if isinstance(after, OAuth2Credentials) and (after.scope, after.expires_at) != (creds.scope, creds.expires_at):
+            key_step.update(_key_step(after))
     steps.append({"段": "4. 許可リストのアカウント", "結果": "よい" if good and not bad else ("直す" if not good else "注意（止めない）"),
                   **({"読めた": good} if good else {}), **({"読めなかった": bad} if bad else {})})
     if not good:

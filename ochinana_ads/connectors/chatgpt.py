@@ -167,6 +167,12 @@ STATUS_HINTS = {
 }
 
 
+def _blocked_by_gateway(err: dict) -> bool:
+    """API ではなく、手前の門番（Cloudflare）が返したエラーか。type が Cloudflare の説明の URL になる。"""
+    kind = str(err.get("type") or "").lower()
+    return "cloudflare" in kind or err.get("error_code") in (1010, "1010")
+
+
 def explain_error(err: dict, status: int, token: str = "") -> str:
     msg = err.get("message") or err.get("detail") or err.get("error_description") or ""
     if not isinstance(msg, str):
@@ -175,6 +181,12 @@ def explain_error(err: dict, status: int, token: str = "") -> str:
     code = err.get("code") or err.get("type")
     code = scrub(str(code), token)[:80] if code else ""
     hint = STATUS_HINTS.get(status) or ("OpenAI 側の一時的な失敗。時間をおいて呼ぶ" if status >= 500 else "")
+    if status == 400 and "Sales performance fields support" in msg:
+        hint = ("売上の列（購入の売上・ROAS）は、エラーの文にある日付の範囲しか読めない（公式の「5 年以内」より狭い。"
+                "2026-12-01 に本物で確かめた下限は 2026-04-15）。開始日をその範囲に入れる")
+    if _blocked_by_gateway(err):
+        hint = ("API の手前の門番（Cloudflare）が、この道具からの呼び出しを止めた。キーや権限の問題ではない。"
+                "道具を新しい版にする（古い版は名乗りを付けずに送っていた）。新しい版でも出るなら、ネットワーク（VPN・プロキシ）を確かめる")
     head = f"ChatGPT の広告の API のエラー（HTTP {status}" + (f"、{code}" if code else "") + "）"
     return head + (f": {msg}" if msg else "") + (f" 直し方: {hint}" if hint else "")
 
@@ -573,6 +585,6 @@ def discover(client: Optional[ChatGPTClient] = None) -> List[dict]:
 CONNECTOR = register(Connector(
     name="chatgpt", label="ChatGPT の広告", secret=SECRET, allowlist=ALLOW, setup=SETUP,
     check=check, discover=discover,
-    verified="本物のアカウントでは未確認（公式の仕様と模擬の応答のテストで作った）",
+    verified="本物の広告アカウントで、読むだけの呼び出しが通ることを確かめた（2026-12-01）",
     tools=("chatgpt_list_accounts", "chatgpt_get_performance", "chatgpt_get_daily"),
 ))

@@ -35,7 +35,7 @@ h1{font-size:34px;line-height:1.2;font-weight:900;letter-spacing:-.01em;margin:0
 .kpi div:last-child{border-right:0}
 .kpi span{display:block;font-size:12px;color:var(--muted)}
 .kpi b{display:block;font-family:var(--mono);font-size:26px;font-weight:500;line-height:1.35;white-space:nowrap}
-.kpi small{font-family:var(--mono);font-size:12px;color:var(--sub)}
+.kpi small{display:block;font-family:var(--mono);font-size:12px;color:var(--sub)}
 .fig-box{border:1px solid #000;padding:12px;background:#fff;overflow-x:auto;margin-top:16px;
 background-image:radial-gradient(#E3E3E3 1px,transparent 1px);background-size:16px 16px}
 .fig{display:block;width:100%;min-width:640px;height:auto}
@@ -214,6 +214,8 @@ def _fmt_yen(v) -> str:
 def kpi(bundle: dict) -> str:
     rows = {r["指標"]: r for r in bundle.get("合計", [])}
     lag = bundle.get("成果の遅れ", {}).get("未確定の日数", 0)
+    yoy = {r["指標"]: r for r in (bundle.get("前年同月との比べ") or {}).get("合計", [])}
+    goal = next((x for x in bundle.get("目標・計画との差", []) if x.get("項目") == "目標のコンバージョン単価"), None)
     cells = []
     for name, label in (("費用", "費用"), ("コンバージョン", "コンバージョン" + ("（暫定）" if lag else "")),
                         ("コンバージョン単価", "コンバージョン単価"), ("クリック数", "クリック数")):
@@ -224,7 +226,15 @@ def kpi(bundle: dict) -> str:
         val = "—" if r["今"] is None else (f"{r['今']:,.{d}f}" + ("" if u in ("%",) else f" {u}"))
         prev = "—" if r["前"] is None else f"{r['前']:,.{d}f} {u}"
         diff = "" if r["差"] is None else f"（{r['差']:+,.{d}f}）"
-        cells.append(f"<div><span>{html.escape(label)}</span><b>{html.escape(val)}</b><small>前 {html.escape(prev)}{html.escape(diff)}</small></div>")
+        more = ""
+        y = yoy.get(name)
+        if y:   # 月次: 前年同月（report_kinds が束に入れる）
+            yv = "—" if y["前"] is None else f"{y['前']:,.{d}f} {u}"
+            yd = "" if y["差"] is None else f"（{y['差']:+,.{d}f}）"
+            more += f"<small>前年 {html.escape(yv)}{html.escape(yd)}</small>"
+        if name == "コンバージョン単価" and goal:
+            more += f"<small>目標 {goal['目標']:,} 円</small>"
+        cells.append(f"<div><span>{html.escape(label)}</span><b>{html.escape(val)}</b><small>前 {html.escape(prev)}{html.escape(diff)}</small>{more}</div>")
     return f'<div class="kpi">{"".join(cells)}</div>' if cells else ""
 
 
@@ -251,21 +261,25 @@ def daily_svg(bundle: dict) -> str:
         g.append(f'<line x1="{L}" x2="{W - R}" y1="{yy:.1f}" y2="{yy:.1f}" stroke="#D9D9D9" stroke-dasharray="3 3"/>')
         g.append(f'<text x="{L - 8}" y="{yy + 4:.1f}" text-anchor="end" font-family="Chivo Mono,monospace" font-size="11" fill="#676E64">{k * step:,.0f}</text>')
         k += 1
+    every = -(-n // 16)   # 日が多い（月次など）ときは、日付の目盛りと件数の字を間引く
     for i, d in enumerate(days):
         x = L + i * cw
+        show = i % every == 0
         bw = cw * 0.56
         bx = x + (cw - bw) / 2
         yy = y(d["費用"])
         lag = bool(d.get("成果"))
         g.append(f'<rect x="{bx:.1f}" y="{yy:.1f}" width="{bw:.1f}" height="{H - B - yy:.1f}" fill="#000"/>')
-        g.append(f'<text x="{x + cw / 2:.1f}" y="{H - B + 16}" text-anchor="middle" font-family="Chivo Mono,monospace" font-size="11">{d["日付"][5:].replace("-", "/")}</text>')
-        g.append(f'<text x="{x + cw / 2:.1f}" y="{H - B + 31}" text-anchor="middle" font-size="11" fill="#676E64">{d["曜日"]}</text>')
+        if show:
+            g.append(f'<text x="{x + cw / 2:.1f}" y="{H - B + 16}" text-anchor="middle" font-family="Chivo Mono,monospace" font-size="11">{d["日付"][5:].replace("-", "/")}</text>')
+            g.append(f'<text x="{x + cw / 2:.1f}" y="{H - B + 31}" text-anchor="middle" font-size="11" fill="#676E64">{d["曜日"]}</text>')
         c = d["コンバージョン"]
         if c:
             cy = yv(c)
             fill = "url(#hatch)" if lag else "#19E76E"
             g.append(f'<rect x="{x + cw / 2 - 7:.1f}" y="{cy - 7:.1f}" width="14" height="14" fill="{fill}" stroke="#000"/>')
-            g.append(f'<text x="{x + cw / 2 + 11:.1f}" y="{cy + 4:.1f}" font-family="Chivo Mono,monospace" font-size="11">{c:g} 件</text>')
+            if every == 1:
+                g.append(f'<text x="{x + cw / 2 + 11:.1f}" y="{cy + 4:.1f}" font-family="Chivo Mono,monospace" font-size="11">{c:g} 件</text>')
     for v in range(0, int(vtop) + 1):
         g.append(f'<text x="{W - R + 8}" y="{yv(v) + 4:.1f}" font-family="Chivo Mono,monospace" font-size="11" fill="#0B8F45">{v}</text>')
     g.append(f'<text x="{L - 8}" y="14" text-anchor="end" font-size="11" fill="#676E64">円</text>')
@@ -335,13 +349,16 @@ def render(md: str, bundle: Optional[dict] = None) -> str:
         if "ネクストアクション" in s["name"]:
             inner.append(stages_strip(s["lines"]))
         inner.append(_blocks(s["lines"]))
-        if s["name"] == "内訳":
+        if s["name"] in ("内訳", "キャンペーン別"):
             svg = breakdown_svg(b)
             if svg:
                 inner.insert(0, f'<div class="fig-box" style="margin:0 0 12px">{svg}</div>')
         body.append(f'<section class="sec"><div class="num">{html.escape(s["no"] or "—")}</div>'
                     f'<div><h2>{html.escape(s["name"])}</h2>{"".join(inner)}</div></section>')
-    body.append(f'<p class="foot">数字は束 {html.escape(b.get("束ID", "—"))} から。図は束から描き、文と表は Markdown をそのまま変換した。</p>')
+    if (b.get("型") or {}).get("社外"):   # 社外用: 道具の言葉を出さない（照合番号は付録にある）
+        body.append('<p class="foot">数字の出どころ・期間・注記は付録にあります。</p>')
+    else:
+        body.append(f'<p class="foot">数字は束 {html.escape(b.get("束ID", "—"))} から。図は束から描き、文と表は Markdown をそのまま変換した。</p>')
     return ("<!doctype html><html lang=\"ja\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             f"<title>{html.escape(title)}</title>"

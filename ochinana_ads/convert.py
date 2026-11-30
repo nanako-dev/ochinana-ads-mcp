@@ -156,7 +156,13 @@ def pick_most_common(values: Iterable[str]) -> Optional[str]:
 
 
 def write_csv(path: Path, rows: List[dict]) -> str:
-    """全件を CSV に保存し、保存先を返す。Excel でそのまま開けるよう BOM つき UTF-8。"""
+    """全件を CSV に保存し、保存先を返す。Excel でそのまま開けるよう BOM つき UTF-8。
+
+    ADS_LANG=en のときは列の名前を英語にする（値はそのまま）。既定の日本語では何もしない。
+    """
+    from .i18n import rows_en  # 循環を避けて、ここで読む
+
+    rows = rows_en(rows)
     path.parent.mkdir(parents=True, exist_ok=True)
     cols: List[str] = []
     for r in rows:

@@ -12,6 +12,7 @@ log/
 # 鍵と設定の実ファイル（見本の *.example だけを置く）
 *.yaml
 *.yml
+!.github/workflows/*.yml
 !*.example
 .env
 .env.*

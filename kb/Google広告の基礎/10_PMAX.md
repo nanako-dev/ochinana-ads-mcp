@@ -523,7 +523,7 @@ Google Ads API（developers.google.com/google-ads/api/…）
 - docs/release-notes（v18〜v26.2）
 - performance-max/asset-requirements、asset-groups、common-errors、create-campaign
 - docs/assets/asset-automation-settings
-フィールド名と列挙値の確認に使用。P-MAX で使えるかの判定はここからは読めない）
+- Google 広告 API のフィールド一覧の写し（v25、2026-11-10 取得。フィールド名と列挙値の確認に使用。P-MAX で使えるかの判定はここからは読めない）
 
 Google 公式ブログ（blog.google/products/ads-commerce/…）
 - new-performance-max-features-2025/（2025-01-23）

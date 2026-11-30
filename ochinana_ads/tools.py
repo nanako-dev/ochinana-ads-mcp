@@ -1837,9 +1837,146 @@ def next_actions(customer_id: str, start: str, end: str, include_lp: bool = Fals
     return out
 
 
+# ---------------- 媒体をまたぐ（2026-11-30）: Meta・GA4・Search Console も材料にする ----------------
+#
+# 決めたこと: next_actions に引数を足さず、next_actions_all（つながっている全部の媒体をまとめる）を足した。
+# 理由: ①GA4 と Search Console は広告アカウントに付かない（プロパティ・サイトの単位）ので、1 つの広告アカウントの
+# next_actions には入れる場所が無い。②運用者が朝に決めたいのは「全部の中で、今どれからやるか」で、媒体ごとに 3 つずつ
+# 並べると「最大 3 つ」の意味が無くなる。③既存の next_actions(customer_id, start, end, include_lp) の振る舞いと
+# テストを、そのまま残せる。媒体ごとの選び方（検証中・評価の期間・上流が先）は媒体の中で決め、最後に decide.merge で並べ直す。
+
+from typing import Tuple  # noqa: E402
+
+MEDIA_ORDER = ("google", "meta", "ga4", "gsc")
+MEDIA_LABEL = {"google": "Google 広告", "meta": "Meta 広告", "ga4": "GA4", "gsc": "Search Console"}
+META_CHECK_DAYS = 14  # Meta の点検 MC04（頻度）は 14 日以内の期間でないと判定しない。MC02 は 7 日以上。だから 14 日で回す
+NOT_CONNECTED = "つながっていない（読んでいない）"
+
+
+def media_status(name: str) -> Tuple[Tuple[str, ...], str]:
+    """媒体の（読む ID, 読まない理由）。鍵のファイルの有無（中身は開かない）と許可リストだけを見る。API は呼ばない。"""
+    if name == "google":
+        return (tuple(ALLOWED_CUSTOMER_IDS), "" if ALLOWED_CUSTOMER_IDS else "許可リストが空（ADS_ALLOWED_CUSTOMER_IDS）")
+    from .connectors import REGISTRY, load_all
+
+    load_all()
+    c = REGISTRY.get(name)
+    if c is None:
+        return (), "この道具に、その媒体の口が入っていない"
+    try:
+        ids = c.allowlist.ids() if c.allowlist else ()
+    except ValueError as ex:
+        return (), f"許可リストの形が違う（{str(ex)[:120]}）"
+    why = []
+    if not (c.secret and c.secret.ready()):
+        why.append(f"鍵のファイルが無い（{c.secret.env if c.secret else '鍵の設定なし'}）")
+    if not ids:
+        why.append(f"許可リストが空（{c.allowlist.env if c.allowlist else '許可リストの設定なし'}）")
+    return (() if why else ids), "・".join(why)
+
+
+def _fail_reason(ex: Exception) -> str:
+    if getattr(ex, "failure", None) is not None:
+        return explain_api_error(ex)
+    return f"{type(ex).__name__}: {str(ex)[:200]}"
+
+
+def _today_after(end: str) -> _date:
+    return _date.fromisoformat(end) + _timedelta(days=1)
+
+
+def _google_entry(cid: str, start: str, end: str, include_lp: bool, run: Optional[Search]) -> dict:
+    na = next_actions(cid, start, end, include_lp=include_lp, run=run)
+    return {"媒体": MEDIA_LABEL["google"], "アカウント": na["対象アカウント"], "期間": na.get("期間"),
+            "今やること": na["今やること"], "今はやらないこと": na["今はやらないこと"], "あとで": na.get("あとで") or [],
+            "外れのまとめ": na["材料"]["外れのまとめ"], "点検のまとめ": na["材料"]["点検のまとめ"]}
+
+
+def _meta_entry(aid: str, start: str, end: str, client=None) -> dict:
+    from . import meta_reports
+    from .config import FROZEN_CAMPAIGNS
+
+    s = max(_date.fromisoformat(start), _date.fromisoformat(end) - _timedelta(days=META_CHECK_DAYS - 1)).isoformat()
+    chk = meta_reports.meta_run_checks(aid, s, end, client=client)
+    ano = meta_reports.meta_get_anomalies(aid, end=end, client=client)
+    # 判断の記録は Google の ID で書く作りなので、Meta の ID の行は今は無い。行があれば評価の期間に使う
+    dec = {"行": [r for r in reversed(decisions.read_all()) if str(r.get("アカウント")) == aid]}
+    na = decide.next_actions(chk, ano, dec, frozen=FROZEN_CAMPAIGNS, today=_today_after(end))
+    return {"媒体": MEDIA_LABEL["meta"], "アカウント": chk.get("対象アカウント", aid), "期間": f"点検 {chk.get('期間')}／外れ {ano.get('期間')}",
+            "今やること": na["今やること"], "今はやらないこと": na["今はやらないこと"], "あとで": na["あとで"],
+            "外れのまとめ": ano.get("まとめ"), "点検のまとめ": chk.get("まとめ")}
+
+
+def _site_entry(name: str, ident: str, end: str, read=None) -> dict:
+    from . import site_signals
+    from .config import FROZEN_CAMPAIGNS
+
+    sig = site_signals.ga4_signals(ident, end, read) if name == "ga4" else site_signals.gsc_signals(ident, end, read)
+    na = decide.next_actions(None, sig, None, frozen=FROZEN_CAMPAIGNS, today=_today_after(end))
+    return {"媒体": MEDIA_LABEL[name], "アカウント": sig["対象アカウント"], "期間": sig["期間"],
+            "今やること": na["今やること"], "今はやらないこと": na["今はやらないこと"], "あとで": na["あとで"],
+            "外れのまとめ": sig.get("まとめ"), "点検のまとめ": None}
+
+
+def _collect(start: str, end: str, include_lp: bool = False, run: Optional[Search] = None,
+             clients: Optional[dict] = None) -> Tuple[List[dict], List[dict]]:
+    """つながっている媒体だけを読む。返すのは（媒体・アカウントごとの結果, 媒体ごとのつながり）。1 つの失敗で止めない。"""
+    clients = clients or {}
+    entries: List[dict] = []
+    status: List[dict] = []
+    for name in MEDIA_ORDER:
+        ids, why = media_status(name)
+        if not ids:
+            status.append({"媒体": MEDIA_LABEL[name], "状態": NOT_CONNECTED, "理由": why})
+            continue
+        status.append({"媒体": MEDIA_LABEL[name], "状態": "つながっている", "件数": len(ids)})
+        for ident in ids:
+            try:
+                if name == "google":
+                    entries.append(_google_entry(ident, start, end, include_lp, run))
+                elif name == "meta":
+                    entries.append(_meta_entry(ident, start, end, clients.get("meta")))
+                else:
+                    entries.append(_site_entry(name, ident, end, clients.get(name)))
+            except SetupError as ex:  # Google の鍵の設定が無い: 同じ媒体の残りも読めないので、媒体ごと飛ばす
+                status[-1].update({"状態": NOT_CONNECTED, "理由": str(ex)[:200]})
+                break
+            except Exception as ex:  # 1 つが読めなくても、ほかのアカウント・媒体は続ける
+                entries.append({"媒体": MEDIA_LABEL[name], "アカウント": ident, "読めなかった理由": _fail_reason(ex)})
+    return entries, status
+
+
+def next_actions_all(start: str, end: str, include_lp: bool = False, run: Optional[Search] = None,
+                     clients: Optional[dict] = None) -> dict:
+    """つながっている全部の媒体（Google 広告・Meta 広告・GA4・Search Console）から、全部の中の今やること（最大 3 つ）を返す。読むだけ。"""
+    gaql.validate_period(start, end)
+    entries, status = _collect(start, end, include_lp, run, clients)
+    if not any(s["状態"] == "つながっている" for s in status):
+        raise ValueError("どの媒体もつながっていない。" + EMPTY_ALLOWLIST_MESSAGE)
+    merged = decide.merge([e for e in entries if "読めなかった理由" not in e])
+    return {"対象アカウント": f"つながっている媒体の {sum(1 for e in entries)} 件（アカウント・プロパティ・サイト）",
+            "期間": f"{start}〜{end}（Meta の点検は終わりの {META_CHECK_DAYS} 日、GA4・Search Console は直近 7 日と前の 7 日）",
+            "単位": "提案 1 件ごと（全部の媒体で最大 3 件）。金額は円",
+            "全部の媒体の今やること": merged["今やること"], "あとで": merged["あとで"],
+            "媒体ごと": entries, "つながり": status, "選び方": merged["選び方"],
+            "記録の仕方": "運用者が決めたら log_decision で残す（今は Google 広告の ID だけで残せる）",
+            "誰の意見": decide.OPINION}
+
+
+def _todo_lines(todo, with_media: bool = False) -> List[str]:
+    if isinstance(todo, str):
+        return [f"- 今やること: {todo}"]
+    out = []
+    for i, t in enumerate(todo, 1):
+        where = f"{t.get('媒体')} {t.get('アカウント')} / " if with_media else ""
+        out.append(f"{i}. 〔{t.get('段')}〕{where}{t.get('対象', '')}: {t.get('なぜ', '')}")
+    return out
+
+
 def morning_routine(end: str = "", days: int = 28, include_lp: bool = False, run: Optional[Search] = None,
-                    now: Optional[_datetime] = None) -> dict:
-    """朝の定例（読むだけ）。許可リストの各アカウントで、外れ → 点検 → 今やること を回し、out/morning/ に記録を残す。
+                    now: Optional[_datetime] = None, clients: Optional[dict] = None) -> dict:
+    """朝の定例（読むだけ）。つながっている媒体ごとに 外れ → 点検 → 今やること を回し、全部の媒体の今やることも並べて、
+    out/morning/ に記録を残す。つながっていない媒体は「つながっていない（読んでいない）」と書く。
 
     変える操作はしない。AI を API で呼ばない（Claude Code の定期実行から、この道具を呼ぶだけ）。
     """
@@ -1848,45 +1985,48 @@ def morning_routine(end: str = "", days: int = 28, include_lp: bool = False, run
     gaql.validate_period(end, end)
     days = max(7, min(int(days), 90))
     start = (_date.fromisoformat(end) - _timedelta(days=days - 1)).isoformat()
-    if not ALLOWED_CUSTOMER_IDS:
+    entries, status = _collect(start, end, include_lp, run, clients)
+    if not any(s["状態"] == "つながっている" for s in status):
         raise ValueError(EMPTY_ALLOWLIST_MESSAGE)
+    merged = decide.merge([e for e in entries if "読めなかった理由" not in e])
     accounts = []
-    for cid in ALLOWED_CUSTOMER_IDS:
-        try:
-            na = next_actions(cid, start, end, include_lp=include_lp, run=run)
-            accounts.append({"アカウント": na["対象アカウント"], "今やること": na["今やること"],
-                             "今はやらないこと": len(na["今はやらないこと"]), "外れのまとめ": na["材料"]["外れのまとめ"],
-                             "点検のまとめ": na["材料"]["点検のまとめ"]})
-        except (SetupError,):
-            raise
-        except Exception as ex:  # 1 つが読めなくても、ほかのアカウントは続ける
-            reason = explain_api_error(ex) if getattr(ex, "failure", None) is not None else f"{type(ex).__name__}: {str(ex)[:200]}"
-            accounts.append({"アカウント": cid, "読めなかった理由": reason})
+    for e in entries:
+        a = dict(e)
+        a.pop("あとで", None)
+        if isinstance(a.get("今はやらないこと"), list):
+            a["今はやらないこと"] = len(a["今はやらないこと"])
+        a.pop("期間", None)
+        accounts.append(a)
     folder = out_dir() / "morning"
     folder.mkdir(parents=True, exist_ok=True)
     stamp = now.strftime("%Y%m%d_%H%M%S")
-    record = {"日時": now.isoformat(timespec="seconds"), "見た日": end, "点検の期間": f"{start}〜{end}", "アカウント": accounts}
+    record = {"日時": now.isoformat(timespec="seconds"), "見た日": end, "点検の期間": f"{start}〜{end}",
+              "つながり": status, "全部の媒体の今やること": merged["今やること"], "アカウント": accounts}
     jpath = folder / f"morning_{stamp}.json"
     jpath.write_text(_json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
-    lines = [f"# 朝の定例 {end}（{now:%Y-%m-%d %H:%M} に作成。読むだけ）", "", f"- 点検の期間: {start}〜{end}", ""]
+    lines = [f"# 朝の定例 {end}（{now:%Y-%m-%d %H:%M} に作成。読むだけ）", "", f"- 点検の期間: {start}〜{end}"
+             f"（Meta の点検は終わりの {META_CHECK_DAYS} 日。GA4・Search Console は直近 7 日と前の 7 日）", "",
+             "## 全部の媒体の今やること（最大 3 つ）", ""]
+    lines += _todo_lines(merged["今やること"], with_media=True)
+    lines += ["", "## つながり", ""]
+    for st in status:
+        lines.append(f"- {st['媒体']}: {st['状態']}" + (f"（{st['件数']} 件）" if "件数" in st else f"。{st.get('理由', '')}"))
+    lines.append("")
     for a in accounts:
-        lines.append(f"## {a['アカウント']}")
+        lines.append(f"## {a.get('媒体', '')} {a['アカウント']}".replace("##  ", "## "))
         if "読めなかった理由" in a:
             lines += ["", f"- 読めなかった: {a['読めなかった理由']}", ""]
             continue
-        todo = a["今やること"]
-        if isinstance(todo, str):
-            lines += ["", f"- 今やること: {todo}"]
-        else:
-            lines.append("")
-            for i, t in enumerate(todo, 1):
-                lines.append(f"{i}. 〔{t.get('段')}〕{t.get('対象', '')}: {t.get('なぜ', '')}")
-        lines += [f"- 今はやらないこと: {a['今はやらないこと']} 件（理由は next_actions で見る）", ""]
+        lines.append("")
+        lines += _todo_lines(a["今やること"])
+        lines += [f"- 今はやらないこと: {a['今はやらないこと']} 件（理由は next_actions・next_actions_all で見る）", ""]
     lines.append(f"出すものは全部「{decide.OPINION}」。")
     mpath = folder / f"morning_{stamp}.md"
     mpath.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return {"対象アカウント": f"許可リストの {len(ALLOWED_CUSTOMER_IDS)} 件", "期間": f"見た日 {end}・点検は {start}〜{end}",
-            "単位": "アカウントごと", "アカウント": accounts, "記録": {"文": str(mpath), "データ": str(jpath)},
+    n = sum(st.get("件数", 0) for st in status if st["状態"] == "つながっている")
+    return {"対象アカウント": f"つながっている媒体の {n} 件", "期間": f"見た日 {end}・点検は {start}〜{end}",
+            "単位": "媒体のアカウント・プロパティ・サイトごと", "全部の媒体の今やること": merged["今やること"],
+            "つながり": status, "アカウント": accounts, "記録": {"文": str(mpath), "データ": str(jpath)},
             "誰の意見": decide.OPINION,
             "定期実行の仕方": ("Claude Code の定期実行（scheduled tasks）に「毎朝 8 時に ochinana-ads の morning_routine を呼び、"
                          "今やることを短くまとめて知らせる。変える操作はしない」と登録する。登録は運用者が行う")}

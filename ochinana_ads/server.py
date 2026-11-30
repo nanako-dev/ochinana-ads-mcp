@@ -12,13 +12,32 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from . import abcd, calc, curvefit, decisions, drafts, feed, kata, kb, mediaplan, meta, quiz, simulate, specs, stats, tools, urltool, video
+from . import i18n
 from .client import SetupError, explain_api_error, explain_auth_error
-from . import meta_reports
+from . import meta_reports, report_kinds
 from .connectors import chatgpt, ga4, gsc, lineyahoo, microsoft, tiktok, x_ads
 from .connectors.base import ConnectorError
 from .config import DEFAULT_TOP_N, VERSION
 
-server = MCPServer(
+class _LangServer(MCPServer):
+    """ADS_LANG=en のときだけ、道具の題名・説明とサーバーの説明を英語にして返す（既定の日本語は元のまま）。"""
+
+    async def list_tools(self):
+        tools = await super().list_tools()
+        if not i18n.is_en():
+            return tools
+        out = []
+        for t in tools:
+            title, desc = i18n.tool_text(t.name, t.title, t.description)
+            out.append(t.model_copy(update={"title": title, "description": desc}))
+        return out
+
+    @property
+    def instructions(self):
+        return i18n.instructions(super().instructions)
+
+
+server = _LangServer(
     name="ochinana-ads",
     version=VERSION,
     instructions=(
@@ -32,7 +51,7 @@ server = MCPServer(
         "budget_pace・cpa_roas_simulate・media_plan_simulate・fit_response_curve・image_spec_check・significance・data_needed・compare_variants・list_compare・feed_check）で、暗算しない。"
         "アカウントの診断 → run_checks。誰がいつ何を変えたか → get_change_history。変更の前後 → measure_effect（前後の差まで。因果と言わない）。"
         "いつもの水準から外れたもの → get_anomalies。"
-        "レポート: 週次（自分用）は report_weekly_self で材料と骨組みを取り、それ以外は先に report_numbers（媒体の CSV なら report_numbers_csv）で数字の束を作り、文章はその数字だけで書き、表は束の「表」をそのまま貼り、"
+        "レポート: 週次（自分用）は report_weekly_self、月次は report_monthly、社外（取引先・上司）に出す用は report_external で材料と骨組みを取り（社外用は出す前に report_external_check）、それ以外は先に report_numbers（媒体の CSV なら report_numbers_csv）で数字の束を作り、文章はその数字だけで書き、表は束の「表」をそのまま貼り、"
         "最後に report_number_check で文章の数字を突き合わせて「直すもの」を 0 件にする。"
         "動画: 作り方のノウハウ（ABCD などの中身と、企画〜入稿・検証の工程）→ kb_video_guide（工程は phase で絞る）。台本・絵コンテの見直し → video_storyboard_check"
         "（判定せず問いを返す）。動画ファイルの尺・比率・解像度 → video_spec_check。動画広告の文字数 → ad_text_check（動画の種類）。\n"
@@ -60,15 +79,23 @@ def _guard(fn):
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
         try:
-            return fn(*args, **kwargs)
+            out = fn(*args, **kwargs)
         except (ValueError, SetupError, ConnectorError) as ex:  # MetaError・GA4Error などは ConnectorError の子
-            raise ToolError(str(ex)) from None
+            if i18n.is_en() and isinstance(ex, kb.KBError) and fn.__name__ in i18n.KB_TOOLS:
+                # 英語版の見出しでは読めない道具がある（kb_kata の状態は 型06 の日本語の見出しで読む）。日本語の元で読み直す
+                try:
+                    with kb.japanese_only():
+                        return i18n.localize(fn(*args, **kwargs), fn.__name__, kwargs, ja_fallback=str(ex))
+                except (ValueError, SetupError, ConnectorError) as ex2:
+                    raise ToolError(i18n.error_text(str(ex2))) from None
+            raise ToolError(i18n.error_text(str(ex))) from None
         except Exception as ex:
             if getattr(ex, "failure", None) is not None:  # Google 広告 API が返したエラー
-                raise ToolError(explain_api_error(ex)) from None
+                raise ToolError(i18n.error_text(explain_api_error(ex))) from None
             if type(ex).__module__.startswith("google.auth"):
-                raise ToolError(explain_auth_error(ex)) from None
+                raise ToolError(i18n.error_text(explain_auth_error(ex))) from None
             raise
+        return i18n.localize(out, fn.__name__, kwargs) if i18n.is_en() else out  # 既定（日本語）はそのまま返す
 
     return wrapper
 
@@ -440,6 +467,8 @@ def x_list_accounts() -> dict:
     名前・時間帯・承認の状態・通貨（支払い方法の通貨）・トークンの利用者の役割を返す。
     ほかの x_* の道具に渡す account_id（英数字の文字列）はここで確かめる。
     書き込める役割（Account administrator など）のトークンなら、読むだけの役割（Campaign analyst）を勧める注意が付く。
+    鍵は OAuth 2.0（スコープ ads.read と offline.access だけ。勧める）か OAuth 1.0a（2027-01-31 で使えなくなる）。
+    OAuth 2.0 のアクセストークン（2 時間）は、更新トークンで作り直す。
     """
     return x_ads.list_accounts()
 
@@ -456,6 +485,7 @@ def x_get_performance(account_id: str, start: str, end: str, level: str = "campa
     列: 表示・エンゲージメント・クリック（全部）・リンクのクリック・CTR・リンクの CTR・CPC・リンクの CPC・CPM・費用・
     コンバージョン（公式の Total Conversions の式）・CVR（リンクのクリックあたり）・表示あたりの CVR・CPA・購入。
     金額は広告アカウントの通貨（円とは限らない）。top_n を超える行は out/ に CSV。
+    X の規約（8.4 条）により、out/ の CSV は取得から 90 日をこえて残さない。
     """
     return x_ads.performance(account_id, start, end, level, top_n, placements)
 
@@ -466,6 +496,7 @@ def x_get_daily(account_id: str, start: str, end: str, level: str = "campaign", 
     """X の広告の日別の成果（読むだけ）。1 日ごとの合計を返し、日 × 単位の全件は out/ に CSV。
 
     引数と列は x_get_performance と同じ。日の区切りは広告アカウントの時間帯の 0 時。
+    X の規約（8.4 条）により、out/ の CSV は取得から 90 日をこえて残さない。
     """
     return x_ads.daily(account_id, start, end, level, placements)
 
@@ -534,12 +565,27 @@ def next_actions(customer_id: str, start: str, end: str, include_lp: bool = Fals
     return tools.next_actions(customer_id, start, end, include_lp)
 
 
+@server.tool(title="全部の媒体の今やることを決める", annotations=READ_ONLY)
+@_guard
+def next_actions_all(start: str, end: str, include_lp: bool = False) -> dict:
+    """つながっている全部の媒体（Google 広告・Meta 広告・GA4・Search Console）から、全部の中の今やること（最大 3 つ）を返す。
+    読むだけで、変える操作はしない。鍵と許可リストのそろっていない媒体は読まず「つながっていない（読んでいない）」と返す。
+
+    Google は run_checks・get_anomalies、Meta は meta_run_checks（終わりの 14 日）・meta_get_anomalies、
+    GA4 は広告の着地ページの GA01・GA02、Search Console は流入の多いページの SC01・SC02（直近 7 日と前の 7 日）を材料にする。
+    媒体ごとに next_actions と同じ選び方をし、最後に全部を 外れ（大・中）→ 運用の型の段の順 で並べ直す。
+    しきい値は公式の数字ではない目安。出すものは全部「道具の提案（未承認）」。start / end: YYYY-MM-DD。
+    """
+    return tools.next_actions_all(start, end, include_lp)
+
+
 @server.tool(title="朝の定例", annotations=READ_ONLY)
 @_guard
 def morning_routine(end: str = "", days: int = 28) -> dict:
-    """朝の定例（読むだけ）。許可リストの各アカウントで 外れ → 点検 → 今やること を回し、out/morning/ に記録を残す。
-
-    end: 見る日（既定は昨日）。days: 点検の期間の日数（既定 28）。変える操作はしない。
+    """朝の定例（読むだけ）。つながっている媒体（Google 広告・Meta 広告・GA4・Search Console）ごとに
+    外れ → 点検 → 今やること を回し、全部の媒体の今やること（最大 3 つ）も並べて、out/morning/ に記録を残す。
+    つながっていない媒体は読まず、返事と記録に「つながっていない（読んでいない）」と書く。1 つが失敗してもほかは続ける。
+    end: 見る日（既定は昨日）。days: 点検の期間の日数（既定 28。Meta の点検は終わりの 14 日）。変える操作はしない。
     Claude Code の定期実行から毎朝呼ぶ形を想定（登録は運用者が行う）。
     """
     return tools.morning_routine(end, days)
@@ -832,6 +878,67 @@ def report_weekly_self(customer_id: str, end: str = "", target_cpa_yen: float = 
     """
     return tools.report_weekly_self(customer_id, end, target_cpa_yen, target_roas, plan_cost_yen, plan_conversions,
                                     plan_start, plan_end, include_checks, lag_days)
+
+
+
+@server.tool(title="月次の運用レポートの材料と骨組み", annotations=READ_ONLY)
+@_guard
+def report_monthly(customer_id: str = "", month: str = "", csv_path: str = "", media: str = "",
+                   columns: dict[str, str] | None = None, target_cpa_yen: float = 0, target_roas: float = 0,
+                   plan_cost_yen: float = 0, plan_conversions: float = 0, include_checks: bool = True,
+                   lag_days: int = 7) -> dict:
+    """月次の運用レポートを書くときに呼ぶ。終わった月（month は YYYY-MM、既定は先月）を、前の月（暦の 1 か月）と
+    前年同月と比べる。読むだけ。
+
+    入口は 1 つ: customer_id（Google 広告の API）か csv_path（媒体の管理画面の CSV。media・columns は report_numbers_csv と同じ）。
+    集めるもの: 数字の束（report_numbers / report_numbers_csv）、前年同月の行、月の中の週ごと（月曜始まり、月の境で切る）、
+    期間中の変更（API は過去 30 日までなので、読める所だけ）、点検の所見（run_checks。LP は測らない）、月の中の判断の記録。
+    CSV のときは、変更・点検・判断の記録と計画との差は出ない。
+    返すもの: 型（節・長さ・決まり）、骨組み（1 枚目は 要約・結論・次にやること。表は 合計・前年同月・週ごと・キャンペーン別・日別で、
+    表示・クリック・クリック率・クリック単価・費用・コンバージョン・コンバージョン率・コンバージョン単価を全部並べる）、
+    次にやることの候補（打ち手の段の順。入札・予算は最後）、束ID。
+    書き方: 骨組みの【書く: …】だけを束の数字で埋め、report_number_check(text, 束ID) で「直すもの」0 件にしてから出す。
+    HTML は report_to_html（カードに前年同月と目標、日別のグラフ）、シートは report_sheet_plan(束ID)。
+    """
+    return report_kinds.report_monthly(customer_id, month, csv_path, media, columns, target_cpa_yen, target_roas,
+                                       plan_cost_yen, plan_conversions, include_checks, lag_days)
+
+
+@server.tool(title="社外に出すレポートの材料と骨組み", annotations=READ_ONLY)
+@_guard
+def report_external(customer_id: str = "", start: str = "", end: str = "", period: str = "week",
+                    compare: str = "previous", csv_path: str = "", media: str = "",
+                    columns: dict[str, str] | None = None, display_name: str = "", target_cpa_yen: float = 0,
+                    target_roas: float = 0, plan_cost_yen: float = 0, plan_conversions: float = 0,
+                    lag_days: int = 7) -> dict:
+    """取引先・上司に出すレポートを書くときに呼ぶ。読むだけ。
+
+    期間: start / end（YYYY-MM-DD）で指定。省くと period で決める（week: 先週の月曜〜日曜、month: 先月）。
+    compare: previous（週は前の週、月は前の月、それ以外は直前の同じ日数）か yoy（前年同期。月は前年同月）。
+    入口は 1 つ: customer_id（Google 広告の API）か csv_path（媒体の CSV）。display_name は表に出す名前（省くとアカウントの名前）。
+    骨組み: 1 枚目は 要約（数字のカード・前の期との比べ・目標との比べ）・結論・次にやること。続いて 合計・日ごと（月は週ごと）・
+    キャンペーン別・動きの読み方（全部の指標を並べた表）。道具の言葉（束・束ID・GAQL・API・点検の番号・道具の名前・「AI の提案」・
+    【事実】などの札）は本文に出さず、出どころ・期間・注記・指標の定義・照合番号は最後の付録にまとめる。
+    材料: 次にやることに書けるのは運用者が承認した判断だけ（結果の「材料」。承認していない AI の案は返さない）。
+    書き方: 【書く: …】を、です・ます・短い文・束の数字だけで埋める。書き終えたら report_external_check(text, 束ID) で
+    数字の「直すもの」と本文の道具の言葉を 0 件にし、report_to_html で開いて読み手の目で見てから出す。
+    """
+    return report_kinds.report_external(customer_id, start, end, period, compare, csv_path, media, columns, display_name,
+                                        target_cpa_yen, target_roas, plan_cost_yen, plan_conversions, lag_days)
+
+
+# （任意）社外に出す前の点検。report_number_check に、本文の道具の言葉の点検を足したもの。
+@server.tool(title="社外に出す前の点検（数字と道具の言葉）", annotations=LOCAL_CALC)
+@_guard
+def report_external_check(text: str, bundle_id: str, allow: list[float] | None = None) -> dict:
+    """社外に出すレポートの文章（Markdown）を、出す前に点検する。API は呼ばない。
+
+    1. 数字: report_number_check と同じ（束に無い・指標が違う疑い・符号が違う）。
+    2. 道具の言葉: 「付録」の見出しより前の本文に、束・束ID・GAQL・API・点検の番号（C01 など）・道具や引数の名前（report_… など）・
+       「AI の提案」「未承認」・【事実】などの札が無いか。付録には出どころと照合番号を置いてよい。
+    結果が「出してよい形」になるまで直す。
+    """
+    return report_kinds.external_check(text, bundle_id, allow)
 
 
 @server.tool(title="レポートを手元の HTML のページにする", annotations=LOCAL_CALC)
@@ -1302,6 +1409,7 @@ def video_spec_check(path: str = "", duration_sec: float | None = None, width: i
 
 
 def main() -> None:
+    server._lowlevel_server.instructions = server.instructions  # ADS_LANG=en なら英語の説明で始める
     server.run("stdio")
 
 

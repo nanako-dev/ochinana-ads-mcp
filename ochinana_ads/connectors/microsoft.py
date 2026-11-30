@@ -73,6 +73,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 from .base import Allowlist, Connector, ConnectorError, Secret, http_get, not_ready, register, scrub
+from . import base as _base
 
 ENV_TOKEN_FILE = "ADS_MICROSOFT_TOKEN_FILE"
 ENV_ALLOWED = "ADS_ALLOWED_MICROSOFT_ACCOUNT_IDS"
@@ -189,7 +190,7 @@ def save_refresh_token(new: str) -> None:
 
 def _http_send(method: str, url: str, headers: Dict[str, str], body: bytes) -> Tuple[int, Dict[str, str], bytes]:
     """本物の送り方。Client.guard を通ったものだけを受ける。"""
-    req = urllib.request.Request(url, data=body, headers=headers, method=method)
+    req = urllib.request.Request(url, data=body, headers={"User-Agent": _base.USER_AGENT, **headers}, method=method)
     try:
         with urllib.request.urlopen(req, timeout=60) as res:  # noqa: S310  送る先は guard で決まった URL だけ
             return res.status, {k.lower(): v for k, v in res.headers.items()}, res.read()

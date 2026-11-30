@@ -422,6 +422,9 @@ def plan(bundle: dict, rows: List[dict], md: str = "", decisions: Optional[List[
     weekly = ndays == 7 and prev_is_prev
     LC, LP = ("今週", "前週") if weekly else ("今の期間", "比べる期間")
     LPW = "前の週" if weekly else "比べる期間"
+    kind = bundle.get("型") or {}   # report_kinds の月次・社外用は、型の名前と期間の呼び名を束に入れる
+    if len(kind.get("期間の呼び名") or []) == 3:
+        LC, LP, LPW = kind["期間の呼び名"]
     acct = account_name(bundle.get("対象アカウント", ""))
     metrics = report.table_metrics(not show_value(bundle))
     nm = len(metrics)
@@ -577,7 +580,7 @@ def plan(bundle: dict, rows: List[dict], md: str = "", decisions: Optional[List[
     ss = IDS[SUMMARY_TAB]
     CALC_C = 15                                    # P 列から: カードの元の数字
     calc_row = {m: 6 + i for i, m in enumerate(metrics)}
-    sm.set(2, 1, f"{acct}　週次レポート" if weekly else f"{acct}　運用レポート")
+    sm.set(2, 1, f"{acct}　{kind['名前']}" if kind.get("名前") else f"{acct}　週次レポート" if weekly else f"{acct}　運用レポート")
     sm.set(3, 1, f'=TEXT({S},"yyyy/m/d")&{_dow(S)}&"〜 "&TEXT({E},"m/d")&{_dow(E)}&"　{LPW}（"&TEXT({PS},"m/d")&"〜"'
                  f'&TEXT({PE},"m/d")&"）と比べて"')
     sm.set(4, CALC_C, "カードの元の数字（式で計算）")
@@ -619,8 +622,9 @@ def plan(bundle: dict, rows: List[dict], md: str = "", decisions: Optional[List[
     sm.set(r_chart_t, 1, "日別の費用とコンバージョン")
     r_ch0, r_ch1 = 14, 28
     secs = md_sections(md) if md else {}
-    summary_lines = [_plain_line(x) for x in secs.get("いちばん大事なこと", []) if x.strip().startswith(("-", "*"))][:3]
-    acts = md_actions(secs.get("ネクストアクション", []))
+    summary_lines = [_plain_line(x) for x in (secs.get("いちばん大事なこと") or secs.get("結論", []))
+                     if x.strip().startswith(("-", "*"))][:3]
+    acts = md_actions(secs.get("ネクストアクション") or secs.get("次にやること", []))
     r = r_ch1 + 2
     r_sum_t = r_act_t = r_act_h = None
     sum_lines_rows: List[int] = []

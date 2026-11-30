@@ -120,9 +120,23 @@ class Allowlist:
 
 # ---------------- GET だけの呼び出し ----------------
 
+def _user_agent() -> str:
+    """API に送るときの名乗り。道具の名前と版だけ（使う人やアカウントの情報は入れない）。
+    名乗りを付けないと Python の既定の名乗りになり、API の手前の門番（Cloudflare など）に止められることがある
+    （ChatGPT の広告の API で、HTTP 403・エラー 1010 になるのを実物で確かめた）。ブラウザのふりはしない。"""
+    try:
+        from importlib.metadata import version
+        return f"ochinana-ads-mcp/{version('ochinana-ads-mcp')}"
+    except Exception:  # noqa: BLE001  入れ方によっては版が読めない
+        return "ochinana-ads-mcp"
+
+
+USER_AGENT = _user_agent()
+
+
 def http_get(url: str, headers: Dict[str, str]) -> Tuple[int, Dict[str, str], bytes]:
     """外へ出る口はここだけ。method は GET に固定。"""
-    req = urllib.request.Request(url, headers=headers, method="GET")
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **headers}, method="GET")
     try:
         with urllib.request.urlopen(req, timeout=60) as res:  # noqa: S310  読む先は各媒体の API の URL だけ
             return res.status, {k.lower(): v for k, v in res.headers.items()}, res.read()

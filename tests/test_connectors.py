@@ -24,15 +24,22 @@ def _sources():
 def test_外へ出る口は1つだけで_GETに固定されている():
     hits = [f.relative_to(PKG).as_posix() for f, s in _sources() if "urlopen(" in s]
     allowed = {"connectors/base.py", "lp.py", "intel.py", "client.py",  # lp は LP の取得・PageSpeed、intel はカードの読み込み
-               "connectors/lineyahoo.py", "connectors/microsoft.py"}  # 読み取りも POST の仕様の 2 媒体。送る先は決まった URL だけ
+               "connectors/lineyahoo.py", "connectors/microsoft.py",  # 読み取りも POST の仕様の 2 媒体。送る先は決まった URL だけ
+               "connectors/x_ads.py"}  # X は OAuth 2.0 のトークンの作り直しだけ（TOKEN_URL への POST。Ads API は GET だけ）
     assert set(hits) <= allowed, hits
     src = inspect.getsource(base.http_get)
     assert 'method="GET"' in src
 
 
 def test_媒体の口のコードに書き込みの呼び方が無い():
+    from ochinana_ads.connectors import x_ads
+
+    token_src = inspect.getsource(x_ads._post_token)  # X はトークンの作り直しの送り口だけ POST（下の別のテストで確かめる）
     for f, s in _sources():
         rel = f.relative_to(PKG).as_posix()
+        if rel == "connectors/x_ads.py":
+            assert s.count(token_src) == 1
+            s = s.replace(token_src, "")
         if rel.startswith("connectors/") or rel == "meta.py":
             assert not re.search(r'method\s*=\s*["\'](POST|DELETE|PUT|PATCH)["\']', s), rel
             assert "requests.post" not in s and ".delete(" not in s, rel
@@ -120,7 +127,8 @@ def test_POSTは_GA4とSearchConsoleの読み取りの問い合わせの決ま�
         rel = f.relative_to(PKG).as_posix()
         if rel.startswith("connectors/") and rel != "connectors/google_read.py":
             assert '"POST"' not in s or rel in ("connectors/ga4.py", "connectors/gsc.py",
-                                                "connectors/lineyahoo.py", "connectors/microsoft.py"), rel
+                                                "connectors/lineyahoo.py", "connectors/microsoft.py",
+                                                "connectors/x_ads.py"), rel  # x_ads はトークンの作り直しだけ
     assert ga4.SCOPE.endswith("analytics.readonly") and gsc.SCOPE.endswith("webmasters.readonly")  # 要求するのは readonly だけ
 
 
@@ -132,3 +140,90 @@ def test_LINEヤフーとMicrosoftのPOSTは_決まった読み取りの操作�
     assert all(not re.search(r"/(set|mutate|update)\b", op, re.I) for op in lineyahoo.OPERATIONS)
     assert all(op.startswith("ReportDefinitionService/") for op in lineyahoo.OPERATIONS if "remove" in op)
     assert microsoft.POST_ROUTES == (microsoft.ACCOUNTS_URL, microsoft.SUBMIT_URL, microsoft.POLL_URL)
+
+
+def test_XのPOSTは_トークンの発行のURLだけで_statsやaccountsへは送らない(monkeypatch):
+    """X の Ads API（stats・accounts など）は GET だけ。POST を送るのは _post_token だけで、送る先は TOKEN_URL だけ。"""
+    from ochinana_ads.connectors import x_ads
+
+    src = inspect.getsource(x_ads)
+    token_src = inspect.getsource(x_ads._post_token)
+    assert src.count("urlopen(") == token_src.count("urlopen(") == 1  # 外へ出る口は、この送り口の 1 つだけ
+    assert src.count('method="POST"') == token_src.count('method="POST"') == 1
+    assert token_src.index("guard_token_url(url)") < token_src.index("urlopen(")  # 送る前に必ず URL を確かめる
+    assert x_ads.TOKEN_URL == "https://api.x.com/2/oauth2/token" and x_ads.XAdsClient().token_send is x_ads._post_token
+    assert x_ads.XAdsClient().fetch is base.http_get  # Ads API への口は GET に固定した共通の口
+
+    sent = []
+
+    def fake_urlopen(req, timeout=None):
+        sent.append((req.get_method(), req.full_url))
+        raise AssertionError("本物には送らない")
+
+    monkeypatch.setattr(x_ads.urllib.request, "urlopen", fake_urlopen)
+    for bad in ("https://ads-api.x.com/12/stats/accounts/fake1aa", "https://ads-api.x.com/12/accounts",
+                "https://ads-api.x.com/12/accounts/fake1aa", "https://ads-api.x.com/12/stats/jobs/accounts/fake1aa",
+                "https://api.x.com/2/oauth2/token?grant_type=refresh_token", "https://api.x.com/2/oauth2/revoke"):
+        with pytest.raises(ValueError, match="POST を送ってよい URL ではない"):
+            x_ads._post_token(bad, {}, b"")
+    assert sent == []  # 決まった URL でなければ、urlopen まで行かない
+
+
+# ---------------- 名乗り（User-Agent） ----------------
+
+def test_http_get_sends_tool_name_as_user_agent(monkeypatch):
+    """名乗りを付けずに送ると、API の手前の門番に止められる媒体がある（ChatGPT の広告で HTTP 403・エラー 1010）。"""
+    import urllib.request
+    from ochinana_ads.connectors import base
+
+    seen = {}
+
+    class _Res:
+        status = 200
+        headers = {}
+
+        def read(self):
+            return b"{}"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(req, timeout=0):
+        seen["ua"] = req.get_header("User-agent")
+        seen["method"] = req.get_method()
+        return _Res()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    base.http_get("https://example.invalid/v1/x", {"Accept": "application/json"})
+    assert seen["ua"].startswith("ochinana-ads-mcp")
+    assert "Mozilla" not in seen["ua"] and "Python-urllib" not in seen["ua"]  # ブラウザのふりも、既定の名乗りもしない
+    assert seen["method"] == "GET"
+
+
+def test_chatgpt_error_from_gateway_is_not_blamed_on_key():
+    from ochinana_ads.connectors import chatgpt
+
+    err = {"type": "https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors/error-1010/",
+           "title": "Error 1010: Access denied", "status": 403, "error_code": 1010,
+           "detail": "The site owner has blocked access based on your browser's signature."}
+    text = chatgpt.explain_error(err, 403)
+    assert "門番" in text and "キーや権限の問題ではない" in text
+    assert "役割を確かめる" not in text
+    # API そのものの 403 は、今までどおり権限の話として返す
+    assert "役割を確かめる" in chatgpt.explain_error({"message": "forbidden", "code": "forbidden"}, 403)
+
+
+def test_chatgpt_sales_date_floor_is_explained():
+    """売上の列を付けると、受け付ける日付に下限がある（本物の API で 2026-12-01 に確かめた）。"""
+    from ochinana_ads.connectors import chatgpt
+
+    err = {"message": "400: Sales performance fields support account-local dates from 2026-04-15 through 2026-12-01.",
+           "code": "server_error"}
+    text = chatgpt.explain_error(err, 400)
+    assert "売上の列" in text and "開始日をその範囲に入れる" in text
+    assert "5 年以内、未来でない" not in text
+    # ふつうの 400 は、今までどおりの案内
+    assert "5 年以内" in chatgpt.explain_error({"message": "bad request"}, 400)
